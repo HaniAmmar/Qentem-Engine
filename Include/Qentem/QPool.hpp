@@ -68,7 +68,7 @@ struct QPool {
     static_assert((TYPE_ALIGN_T >= alignof(Type_T)), "TYPE_ALIGN_T must be >= alignof(Type_T)");
 
     /**
-     * @brief A single pool item — wraps storage for `Type_T` and a free-list link.
+     * @brief A single pool item - wraps storage for `Type_T` and a free-list link.
      *
      * The contained object is constructed lazily on first use and remains
      * constructed until the pool itself is destroyed.
@@ -111,7 +111,7 @@ struct QPool {
     }
 
     /**
-     * @brief Move constructor — transfers pool state and managed storage.
+     * @brief Move constructor - transfers pool state and managed storage.
      *
      * After the move, the source pool is left in an empty, non-owning state
      * and will not destroy or release any storage.
@@ -125,7 +125,7 @@ struct QPool {
     }
 
     /**
-     * @brief Move assignment — releases current storage and transfers pool state.
+     * @brief Move assignment - releases current storage and transfers pool state.
      *
      * Any storage currently managed by this pool is destroyed before the state
      * of the source pool is adopted. The source pool is left empty.
@@ -149,7 +149,7 @@ struct QPool {
     }
 
     /**
-     * @brief Destructor — destroys all constructed objects and releases all pool storage.
+     * @brief Destructor - destroys all constructed objects and releases all pool storage.
      *
      * All objects ever constructed by the pool are destructed, including those
      * currently checked out. Ownership and lifetime are fully controlled by the pool.

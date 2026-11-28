@@ -2,7 +2,7 @@
  * @file SystemAuxv.hpp
  * @brief Low-level Linux interface for querying process auxiliary vector entries.
  *
- * Defines Qentem::SystemAuxv — a minimal utility for retrieving AT_* values
+ * Defines Qentem::SystemAuxv - a minimal utility for retrieving AT_* values
  * directly from /proc/self/auxv using raw system calls, without relying on
  * libc-provided interfaces such as getauxval().
  *
@@ -84,7 +84,7 @@ struct SystemAuxv {
                     continue;
                 }
 
-                // EOF or error — stop
+                // EOF or error - stop
                 break;
             }
 

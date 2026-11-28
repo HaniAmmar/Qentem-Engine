@@ -17,7 +17,7 @@
  * Because pop_count_ is reset to zero whenever the underlying storage is refreshed
  * (during reserve expansion, resizing, or reset), all biased indices remain consistent
  * without requiring a full rebuild of stored mappings. This design ensures
- * true O(1) insertion, eviction, and index lookup — even in dynamic table scenarios.
+ * true O(1) insertion, eviction, and index lookup - even in dynamic table scenarios.
  *
  * @copyright Copyright (c) 2026 Hani Ammar
  * @license MIT
@@ -457,7 +457,7 @@ struct Deque {
      * @brief Destructs all elements in the deque while preserving the underlying buffer.
      *
      * Calls the destructor on each element from head to tail, correctly handling wrap-around.
-     * The reserved memory is retained for future use—no memory is released or requested.
+     * The reserved memory is retained for future use - no memory is released or requested.
      * After Clear(), Size() == 0 and Head() == 0, but Capacity() remains unchanged.
      *
      * @complexity O(n), where n is the current number of elements.

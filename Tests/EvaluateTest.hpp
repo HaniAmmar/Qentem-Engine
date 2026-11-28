@@ -5730,8 +5730,6 @@ static int RunEvaluateTests() {
 
     test.PrintGroupName();
 
-    test.ContinueOnError(true);
-
     test.Test("Evaluate Test 1", TestEvaluate1);
     test.Test("Evaluate Test 2", TestEvaluate2);
     test.Test("Evaluate Test 3", TestEvaluate3);

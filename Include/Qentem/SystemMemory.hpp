@@ -2,7 +2,7 @@
  * @file SystemMemory.hpp
  * @brief Low-level, platform-independent system for acquiring and releasing page-aligned virtual memory.
  *
- * Defines Qentem::SystemMemory — a minimal interface for direct memory management using
+ * Defines Qentem::SystemMemory - a minimal interface for direct memory management using
  * system calls (mmap on Unix-like platforms, VirtualAlloc on Windows), bypassing libc.
  *
  * Designed for allocators, buffers, and runtime systems requiring page-level control.
@@ -38,7 +38,7 @@
         #include <unistd.h>
     #endif
 #elif !defined(QENTEM_SYSTEM_MEMORY_FALLBACK)
-    // Unknown, unsupported, or freestanding platform — fallback to malloc
+    // Unknown, unsupported, or freestanding platform - fallback to malloc
     #define QENTEM_SYSTEM_MEMORY_FALLBACK 1
 #endif
 // clang-format on

@@ -325,7 +325,7 @@ static void TestReserverShrink(QTest &test) {
     var1 = static_cast<char *>(r.Reserve<char>(48));
     test.IsTrue(r.Shrink(var1, 48, 16), __LINE__);
 
-    // Allocate 16 bytes — it should reuse the tail of the shrunk region.
+    // Allocate 16 bytes - it should reuse the tail of the shrunk region.
     var2 = static_cast<char *>(r.Reserve<char>(16));
     test.IsEqual(var1 + 16, var2, __LINE__); // Should follow immediately.
 
@@ -351,7 +351,7 @@ static void TestReserverShrink(QTest &test) {
     test.IsFalse(r.IsEmpty(), __LINE__);
     test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
 
-    // Attempt to allocate more than remaining capacity — triggers new block.
+    // Attempt to allocate more than remaining capacity - triggers new block.
     var2 = static_cast<char *>(r.Reserve<char>(8 * 1024));
     test.IsEqual(r.TotalBlocks(), SizeT{2}, __LINE__);
 

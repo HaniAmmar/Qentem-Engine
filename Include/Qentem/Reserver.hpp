@@ -816,7 +816,7 @@ struct ReserverCore {
         __builtin_trap(); // Pointer released from a different thread than the allocating thread.
 #endif
 
-        // Unknown origin — pointer does not belong to any known region.
+        // Unknown origin - pointer does not belong to any known region.
         return false;
     }
 
@@ -902,7 +902,7 @@ struct ReserverCore {
         __builtin_trap(); // Pointer released from a different thread than the allocating thread.
 #endif
 
-        // Unknown origin — pointer does not belong to any known region.
+        // Unknown origin - pointer does not belong to any known region.
         return false;
     }
 
@@ -951,7 +951,7 @@ struct ReserverCore {
             block = block->GetNext();
         }
 
-        // Unknown origin — pointer does not belong to any known region.
+        // Unknown origin - pointer does not belong to any known region.
         return 0;
     }
 

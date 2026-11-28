@@ -32,20 +32,10 @@ namespace Test {
 
 template <typename BigInt_T>
 static void BigIntToStream(StringStream<char> &stream, BigInt_T b_int) {
-    using DigitConst = DigitUtils::DigitConst<BigInt_T::ByteWidth()>;
-
     stream.Clear();
 
     if (b_int.IsNotZero()) {
-        while (b_int.IsMultiLimb()) {
-            const SizeT length = stream.Length();
-            Digit::NumberToString<true>(stream, b_int.Divide(DigitConst::MaxPowerOfTenValue));
-            Digit::InsertZeros(stream, (DigitConst::MaxPowerOfTen - (stream.Length() - length)));
-        }
-
-        if (b_int.IsNotZero()) {
-            Digit::NumberToString<true>(stream, b_int.Number());
-        }
+        Digit::BigIntToString(stream, b_int);
 
         StringUtils::Reverse(stream.Storage(), SizeT{0}, static_cast<SizeT>(stream.Length()),
                              static_cast<SizeT>(stream.Length()));
