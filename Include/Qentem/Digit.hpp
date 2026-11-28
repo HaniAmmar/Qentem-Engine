@@ -22,10 +22,10 @@
 namespace Qentem {
 
 struct Digit {
-    // Default: same as std::defaultfloat.
-    // Fixed: same as std::fixed.
-    // SemiFixed: same as std::fixed, but does not insert useless extra zeros.
-    // Scientific: not implemented.
+    // Default: Same as std::defaultfloat.
+    // Fixed: Same as std::fixed.
+    // SemiFixed: Same as std::fixed, but does not append unnecessary trailing fractional zeros.
+    // Scientific: Not implemented.
     enum struct RealFormatType : SizeT8 { Default = 0, Fixed = 1, SemiFixed = 2, Scientific = 3 };
 
     struct RealFormatInfo {

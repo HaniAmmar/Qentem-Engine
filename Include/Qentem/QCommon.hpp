@@ -105,20 +105,76 @@ namespace Qentem {
 #define QENTEM_VALUE_EXPANSION_MULTIPLIER 8U
 #endif
 
+/**
+ * @brief Enables 16-bit floating-point support.
+ *
+ * When defined, enables support for the IEEE 754 binary16 (float16)
+ * floating-point format.
+ *
+ * This option is disabled by default.
+ */
 // #define QENTEM_ENABLE_FLOAT_16
 
+/**
+ * @brief Enables Brain Floating Point 16 support.
+ *
+ * When defined, enables support for the bfloat16 floating-point format,
+ * which uses 1 sign bit, 8 exponent bits, and 7 fraction bits.
+ *
+ * This format provides the same exponent range as IEEE 754 single
+ * precision, with reduced significand precision.
+ *
+ * This option is disabled by default.
+ */
 // #define QENTEM_ENABLE_BFLOAT_16
 
+/**
+ * @brief Number of decimal digits used for double-precision operations.
+ *
+ * Controls the decimal precision used when processing double-precision
+ * floating-point values.
+ *
+ * Higher values provide greater decimal precision but may increase
+ * processing and formatting costs.
+ *
+ * Default: 15 decimal digits.
+ */
 #ifndef QENTEM_DOUBLE_PRECISION
 #define QENTEM_DOUBLE_PRECISION 15U
 #endif
 
+/**
+ * @brief Default decimal precision used by template formatting.
+ *
+ * Specifies the number of decimal digits used when formatting
+ * floating-point values in templates.
+ *
+ * This setting applies to template formatting and is independent
+ * of the general double-precision setting.
+ *
+ * Default: 2 decimal digits.
+ */
 #ifndef QENTEM_TEMPLATE_PRECISION
 #define QENTEM_TEMPLATE_PRECISION 2U
 #endif
 
+/**
+ * @brief Default formatting mode for double-precision template values.
+ *
+ * Determines the floating-point notation used when formatting double
+ * values in templates.
+ *
+ * Available modes:
+ *   - Default: Same as std::defaultfloat.
+ *   - Fixed: Same as std::fixed.
+ *   - SemiFixed: Same as std::fixed, but does not append unnecessary
+ *                trailing fractional zeros.
+ *   - Scientific: Not implemented.
+ *
+ * Default: Digit::RealFormatType::SemiFixed.
+ */
 #ifndef QENTEM_TEMPLATE_DOUBLE_FORMAT
-#define QENTEM_TEMPLATE_DOUBLE_FORMAT Digit::RealFormatType::SemiFixed // Default, Fixed, SemiFixed
+#define QENTEM_TEMPLATE_DOUBLE_FORMAT Digit::RealFormatType::SemiFixed
 #endif
 
 /**
