@@ -50,7 +50,8 @@ struct Value {
     template <typename StringStream_T>
     using CopyValueToStringFunction_T = void (*)(StringStream_T &, const Char_T *, SizeT);
 
-    Value() noexcept = default;
+    Value() noexcept : object_{} {
+    }
 
     ~Value() noexcept {
         switch (Type()) {

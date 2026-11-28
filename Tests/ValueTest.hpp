@@ -32,10 +32,10 @@ namespace Test {
 static void TestEmptyValue(QTest &test) {
     using ValueC = Value<char>;
 
-    ValueC value1;
+    ValueC value1{};
 
-    StringStream<char> ss_var;
-    QNumber64          num_var;
+    StringStream<char> ss_var{};
+    QNumber64          num_var{};
     const char        *c_str_var;
     SizeT              c_str_len;
     bool               bool_var;
@@ -94,11 +94,11 @@ static void TestEmptyValue(QTest &test) {
 static void TestTrueValue(QTest &test) {
     using ValueC = Value<char>;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
-    StringStream<char> ss_var;
-    QNumber64          num_var;
+    StringStream<char> ss_var{};
+    QNumber64          num_var{};
     const char        *c_str_var;
     SizeT              c_str_len;
     bool               bool_var;
@@ -162,11 +162,11 @@ static void TestTrueValue(QTest &test) {
 static void TestFalseValue(QTest &test) {
     using ValueC = Value<char>;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
-    StringStream<char> ss_var;
-    QNumber64          num_var;
+    StringStream<char> ss_var{};
+    QNumber64          num_var{};
     const char        *c_str_var;
     SizeT              c_str_len;
     bool               bool_var;
@@ -230,11 +230,11 @@ static void TestFalseValue(QTest &test) {
 static void TestNullValue(QTest &test) {
     using ValueC = Value<char>;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
-    StringStream<char> ss_var;
-    QNumber64          num_var;
+    StringStream<char> ss_var{};
+    QNumber64          num_var{};
     const char        *c_str_var;
     SizeT              c_str_len;
     bool               bool_var;
@@ -298,11 +298,11 @@ static void TestNullValue(QTest &test) {
 static void TestNumberValue1(QTest &test) {
     using ValueC = Value<char>;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
-    StringStream<char> ss_var;
-    QNumber64          num_var;
+    StringStream<char> ss_var{};
+    QNumber64          num_var{};
     const char        *c_str_var;
     SizeT              c_str_len;
     bool               bool_var;
@@ -383,9 +383,9 @@ static void TestNumberValue2(QTest &test) {
     using ValueC  = Value<char>;
     using vu_long = unsigned long;
 
-    ValueC             value1;
-    StringStream<char> ss_var;
-    QNumber64          num_var;
+    ValueC             value1{};
+    StringStream<char> ss_var{};
+    QNumber64          num_var{};
     bool               bool_var;
 
     /////////////////// unsigned
@@ -445,9 +445,9 @@ static void TestNumberValue2(QTest &test) {
 static void TestNumberValue3(QTest &test) {
     using ValueC = Value<char>;
 
-    ValueC             value1;
-    StringStream<char> ss_var;
-    QNumber64          num_var;
+    ValueC             value1{};
+    StringStream<char> ss_var{};
+    QNumber64          num_var{};
     bool               bool_var;
 
     /////////////////// signed
@@ -550,9 +550,9 @@ static void TestNumberValue3(QTest &test) {
 static void TestNumberValue4(QTest &test) {
     using ValueC = Value<char>;
 
-    ValueC             value1;
-    StringStream<char> ss_var;
-    QNumber64          num_var;
+    ValueC             value1{};
+    StringStream<char> ss_var{};
+    QNumber64          num_var{};
     bool               bool_var;
 
     /////////////////// float
@@ -668,7 +668,7 @@ static void TestNumberValue5(QTest &test) {
     using ValueC  = Value<char>;
     using vu_long = unsigned long;
 
-    ValueC value1;
+    ValueC value1{};
 
     value1 = SizeT16{10};
     test.IsTrue(value1.GetNumberType() == QNumberType::Natural, __LINE__);
@@ -730,12 +730,12 @@ static void TestStringValue(QTest &test) {
     using ValueC  = Value<char>;
     using StringT = typename ValueC::StringT;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
-    StringStream<char> ss_var;
-    StringT            str_var;
-    QNumber64          num_var;
+    StringStream<char> ss_var{};
+    StringT            str_var{};
+    QNumber64          num_var{};
     const char        *c_str_var;
     SizeT              c_str_len;
     bool               bool_var;
@@ -862,14 +862,14 @@ static void TestArrayValue(QTest &test) {
     using StringT = typename ValueC::StringT;
     using ArrayT  = typename ValueC::ArrayT;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
-    ArrayT             arr_var;
+    ArrayT             arr_var{};
     const ValueC      *storage;
-    StringStream<char> ss_var;
-    StringT            str_var;
-    QNumber64          num_var;
+    StringStream<char> ss_var{};
+    StringT            str_var{};
+    QNumber64          num_var{};
     const char        *c_str_var;
     SizeT              c_str_len;
     bool               bool_var;
@@ -1125,13 +1125,13 @@ static void TestObjectValue1(QTest &test) {
     using ObjectT = typename ValueC::ObjectT;
     using VItem   = typename ValueC::VItem;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
-    ObjectT            h_arr_var;
+    ObjectT            h_arr_var{};
     const VItem       *storage;
-    StringStream<char> ss_var;
-    QNumber64          num_var;
+    StringStream<char> ss_var{};
+    QNumber64          num_var{};
     const char        *c_str_var;
     SizeT              c_str_len;
     bool               bool_var;
@@ -1261,10 +1261,10 @@ static void TestObjectValue2(QTest &test) {
     using ObjectT = typename ValueC::ObjectT;
     using VItem   = typename ValueC::VItem;
 
-    ValueC       value1;
-    ObjectT      h_arr_var;
+    ValueC       value1{};
+    ObjectT      h_arr_var{};
     const VItem *storage;
-    StringT      str_var;
+    StringT      str_var{};
     const char  *c_str_var;
 
     h_arr_var.Reset();
@@ -1418,7 +1418,7 @@ static void TestMoveValue1(QTest &test) {
     using ObjectT = typename ValueC::ObjectT;
     using VItem   = typename ValueC::VItem;
 
-    ValueC value1;
+    ValueC value1{};
 
     // true
     // false
@@ -1430,7 +1430,7 @@ static void TestMoveValue1(QTest &test) {
     ArrayT        arr_var;
     const ValueC *arr_storage; // = arr_var.First();
 
-    ObjectT      h_arr_var;
+    ObjectT      h_arr_var{};
     const VItem *h_arr_storage; // = h_arr_var.First();
 
     ////////////////////////////////////////////
@@ -1775,7 +1775,7 @@ static void TestMoveValue2(QTest &test) {
     using ArrayT  = typename ValueC::ArrayT;
     using ObjectT = typename ValueC::ObjectT;
 
-    ValueC value1;
+    ValueC value1{};
 
     // true
     // false
@@ -1849,8 +1849,8 @@ static void TestMoveValue3(QTest &test) {
     using ObjectT = typename ValueC::ObjectT;
     using VItem   = typename ValueC::VItem;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
     // true
     // false
@@ -1862,7 +1862,7 @@ static void TestMoveValue3(QTest &test) {
     ArrayT        arr_var;
     const ValueC *arr_storage; // = arr_var.First();
 
-    ObjectT      h_arr_var;
+    ObjectT      h_arr_var{};
     const VItem *h_arr_storage; // = h_arr_var.First();
 
     ////////////////////////////////////////////
@@ -2243,8 +2243,8 @@ static void TestMoveValue4(QTest &test) {
     using ArrayT  = typename ValueC::ArrayT;
     using ObjectT = typename ValueC::ObjectT;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
     // true
     // false
@@ -2324,7 +2324,7 @@ static void TestCopyValue1(QTest &test) {
     using ObjectT = typename ValueC::ObjectT;
     using VItem   = typename ValueC::VItem;
 
-    ValueC value1;
+    ValueC value1{};
 
     // true
     // false
@@ -2336,7 +2336,7 @@ static void TestCopyValue1(QTest &test) {
     ArrayT        arr_var;
     const ValueC *arr_storage; // = arr_var.First();
 
-    ObjectT      h_arr_var;
+    ObjectT      h_arr_var{};
     const VItem *h_arr_storage; // = h_arr_var.First();
 
     ////////////////////////////////////////////
@@ -2605,7 +2605,7 @@ static void TestCopyValue2(QTest &test) {
     using ObjectT = typename ValueC::ObjectT;
     using VItem   = typename ValueC::VItem;
 
-    ValueC value1;
+    ValueC value1{};
 
     // true
     // false
@@ -2617,7 +2617,7 @@ static void TestCopyValue2(QTest &test) {
     ArrayT        arr_var;
     const ValueC *arr_storage; // = arr_var.First();
 
-    ObjectT      h_arr_var;
+    ObjectT      h_arr_var{};
     const VItem *h_arr_storage; // = h_arr_var.First();
 
     ////////////////////////////////////////////
@@ -2757,8 +2757,8 @@ static void TestCopyValue3(QTest &test) {
     using ObjectT = typename ValueC::ObjectT;
     using VItem   = typename ValueC::VItem;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
     // true
     // false
@@ -2770,7 +2770,7 @@ static void TestCopyValue3(QTest &test) {
     ArrayT        arr_var;
     const ValueC *arr_storage; // = arr_var.First();
 
-    ObjectT      h_arr_var;
+    ObjectT      h_arr_var{};
     const VItem *h_arr_storage; // = h_arr_var.First();
 
     ////////////////////////////////////////////
@@ -3166,8 +3166,8 @@ static void TestCopyValue4(QTest &test) {
     using ObjectT = typename ValueC::ObjectT;
     using VItem   = typename ValueC::VItem;
 
-    ValueC value1;
-    ValueC value2;
+    ValueC value1{};
+    ValueC value2{};
 
     // true
     // false
@@ -3179,7 +3179,7 @@ static void TestCopyValue4(QTest &test) {
     ArrayT        arr_var;
     const ValueC *arr_storage; // = arr_var.First();
 
-    ObjectT      h_arr_var;
+    ObjectT      h_arr_var{};
     const VItem *h_arr_storage; // = h_arr_var.First();
 
     ////////////////////////////////////////////
@@ -3580,7 +3580,7 @@ static void TestIndexOperator1(QTest &test) {
 static void TestIndexOperator2(QTest &test) {
     using ValueC = Value<char>;
 
-    ValueC  value;
+    ValueC  value{};
     ValueC *value_ptr;
 
     value["A"]    = 10;
@@ -3663,8 +3663,8 @@ static void TestAddition2(QTest &test) {
     using StringT = typename ValueC::StringT;
     using ObjectT = typename ValueC::ObjectT;
 
-    ValueC  value;
-    StringT str;
+    ValueC  value{};
+    StringT str{};
 
     /////////////////
 
@@ -4264,12 +4264,12 @@ static void TestAddition6(QTest &test) {
     using ObjectT = typename ValueC::ObjectT;
     using VItem   = typename ValueC::VItem;
 
-    ValueC       value1;
+    ValueC       value1{};
     ValueC       value2;
-    StringT      str_var;
+    StringT      str_var{};
     const char  *str_c1;
     const char  *str_c2;
-    ObjectT      h_arr_var;
+    ObjectT      h_arr_var{};
     const VItem *h_arr_storage1 = nullptr;
     const VItem *h_arr_storage2 = nullptr;
 
@@ -4482,8 +4482,8 @@ static void TestStringify1(QTest &test) {
     using ArrayT  = typename ValueC::ArrayT;
     using ObjectT = typename ValueC::ObjectT;
 
-    StringStream<char> ss;
-    ValueC             value;
+    StringStream<char> ss{};
+    ValueC             value{};
 
     ///////////
     value = ArrayT{};
@@ -4942,8 +4942,8 @@ static void TestStringify4(QTest &test) {
     using ArrayT  = typename ValueC::ArrayT;
     using ObjectT = typename ValueC::ObjectT;
 
-    StringStream<char> ss;
-    ValueC             value;
+    StringStream<char> ss{};
+    ValueC             value{};
 
     value[0] += true;
     value[0] += false;
@@ -4994,8 +4994,8 @@ static void TestStringify2(QTest &test) {
     using ArrayT  = typename ValueC::ArrayT;
     using ObjectT = typename ValueC::ObjectT;
 
-    StringStream<char> ss;
-    ValueC             value;
+    StringStream<char> ss{};
+    ValueC             value{};
 
     ///////////
     value = ObjectT{};
@@ -5221,8 +5221,8 @@ static void TestStringify3(QTest &test) {
     using ArrayT  = typename ValueC::ArrayT;
     using ObjectT = typename ValueC::ObjectT;
 
-    StringStream<char> ss;
-    ValueC             value;
+    StringStream<char> ss{};
+    ValueC             value{};
 
     value.Reset();
     value["-"] = "a";
@@ -5464,8 +5464,8 @@ static void TestStringify3(QTest &test) {
 static void TestStringify5(QTest &test) {
     using ValueC = Value<char>;
 
-    StringStream<char> ss;
-    ValueC             value;
+    StringStream<char> ss{};
+    ValueC             value{};
 
     value["\"\\/\b\f\n\r\t"] = "\t\r\n\f\b/\\\"";
     test.IsEqual(value.Stringify(ss), R"({"\"\\\/\b\f\n\r\t":"\t\r\n\f\b\/\\\""})", __LINE__);
@@ -5481,8 +5481,8 @@ static void TestDeleteValue(QTest &test) {
     using ArrayT  = typename ValueC::ArrayT;
     using ObjectT = typename ValueC::ObjectT;
 
-    StringStream<char> ss;
-    ValueC             value;
+    StringStream<char> ss{};
+    ValueC             value{};
 
     value[0] = 1;
     value.RemoveAt(0);
@@ -5649,7 +5649,7 @@ static void TestCompressValue(QTest &test) {
     using ArrayT  = typename ValueC::ArrayT;
     using ObjectT = typename ValueC::ObjectT;
 
-    ValueC value;
+    ValueC value{};
 
     value[0] = 1;
     value[1] = 1;
@@ -5812,8 +5812,8 @@ static void TestCompressValue(QTest &test) {
 static void TestSortValue(QTest &test) {
     using ValueC = Value<char>;
 
-    StringStream<char> ss;
-    ValueC             value;
+    StringStream<char> ss{};
+    ValueC             value{};
 
     value["2019"] = 0;
     value["2016"] = 0;
@@ -5876,8 +5876,8 @@ static void TestGroupValue(QTest &test) {
     using ArrayT  = typename ValueC::ArrayT;
     using ObjectT = typename ValueC::ObjectT;
 
-    StringStream<char> ss;
-    ValueC             value;
+    StringStream<char> ss{};
+    ValueC             value{};
 
     value += ObjectT{};
     value += ObjectT{};
@@ -5903,7 +5903,7 @@ static void TestGroupValue(QTest &test) {
     value[5]["month"] = 7;
     value[6]["month"] = 3;
 
-    ValueC value2;
+    ValueC value2{};
     value.GroupBy(value2, "year");
     value2.Sort();
 
