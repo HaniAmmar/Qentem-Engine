@@ -1423,8 +1423,8 @@ struct ReserverCore {
      * @param old_pos Previous storage position referenced by the list.
      */
     void adjustLinks(MemoryBlockT *new_pos, MemoryBlockT *old_pos) noexcept {
-        MemoryBlockT *prev = old_pos->GetPrev();
-        MemoryBlockT *next = old_pos->GetNext();
+        MemoryBlockT *prev = new_pos->GetPrev();
+        MemoryBlockT *next = new_pos->GetNext();
 
         if (prev != nullptr) {
             prev->GetNext() = new_pos;
