@@ -121,9 +121,24 @@ namespace Qentem {
 #define QENTEM_TEMPLATE_DOUBLE_FORMAT Digit::RealFormatType::SemiFixed // Default, Fixed, SemiFixed
 #endif
 
-#if defined(__SIZEOF_INT128__) && !defined(QENTEM_FORCE_FALLBACK_ARITHMETIC)
-#define QENTEM_HAS_INT128
-#endif
+/**
+ * @brief Enables compiler-provided 128-bit integer arithmetic.
+ *
+ * When defined, Qentem uses the compiler's `__int128` type for supported
+ * 128-bit operations instead of its portable, hand-coded implementation.
+ *
+ * This option is disabled by default and must be explicitly enabled by
+ * the build configuration. Enable it only when the target compiler
+ * supports `__int128` and its generated code is suitable for the target.
+ *
+ * Keep this option undefined for WebAssembly and freestanding builds.
+ * Compiler-generated 128-bit operations may be unsupported on these
+ * targets or introduce dependencies on compiler runtime helper functions.
+ *
+ * @note Defining this macro does not guarantee that 128-bit operations
+ *       are implemented as native machine instructions.
+ */
+// #define QENTEM_HAS_INT128
 
 ///////////////////////////////////////////////////////////////
 //               Type Width Detection (32/64-bit)            //
