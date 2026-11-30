@@ -29,106 +29,328 @@ inline QENTEM_INLINE void operator delete(void *, void *, bool) noexcept {
 namespace Qentem {
 
 struct MemoryUtils {
-    template <typename Type_T, typename Number_T = SizeT32>
-    QENTEM_INLINE static void SetToZeroByType(Type_T *des, Number_T size = 1) noexcept {
-        constexpr Number_T type_size = sizeof(Type_T);
-        constexpr SizeT32  shift64   = 3U;
-        constexpr SizeT32  shift32   = 2U;
-        constexpr bool     is_mul8   = (type_size == ((type_size >> shift64) << shift64));
-        constexpr bool     is_mul4   = (type_size == ((type_size >> shift32) << shift32));
+    /**
+     * @brief Copies the object representations of multiple elements to another memory region.
+     *
+     * @details
+     * Copies `size` consecutive elements of `Type_T` from the source memory region
+     * to the destination. The implementation selects 64-bit, 32-bit, or byte-wise
+     * copying according to the target architecture and the size and alignment
+     * requirements of `Type_T`.
+     *
+     * This operation copies object representations directly. It does not invoke
+     * constructors, assignment operators, or other type-specific operations.
+     *
+     * @tparam Type_T   The element type of the destination memory region.
+     * @tparam Number_T The integer type used to specify the number of elements.
+     *
+     * @param to   Pointer to the writable destination memory region.
+     * @param from Pointer to the readable source memory region.
+     * @param size Number of elements to copy, not the number of bytes.
+     *
+     * @pre `to` must reference writable storage sufficient for `size` elements.
+     * @pre If `size` is positive, `from` must reference readable storage containing
+     *      at least `size` elements and must satisfy the alignment requirements
+     *      of the selected copying path.
+     * @pre The source and destination memory regions must not overlap.
+     * @pre The element count and resulting byte count must fit in the internal
+     *      size type.
+     *
+     * @note Intended for copying object representations of trivially copyable
+     *       types. The destination must already contain suitable objects or
+     *       otherwise have an appropriate object lifetime established.
+     *
+     * @note A null destination pointer or a non-positive element count results
+     *       in no operation.
+     *
+     * @return This function does not return a value.
+     */
+    template <typename Type_T, typename Number_T>
+    QENTEM_INLINE static void CopyTo(Type_T *to, const void *from, Number_T size) noexcept {
+#if defined(__GNUC__) || defined(__clang__)
+        typedef SizeT64 __attribute__((__may_alias__)) SizeT64Alias;
+        typedef SizeT32 __attribute__((__may_alias__)) SizeT32Alias;
+#else
+        using SizeT64Alias = SizeT64;
+        using SizeT32Alias = SizeT32;
+#endif
 
-        if constexpr (QentemConfig::Is64bit && is_mul8) {
-            Number_T offset = 0;
-            SizeT64 *des64  = reinterpret_cast<SizeT64 *>(des);
+        using Count_T = decltype(sizeof(Type_T));
 
-            size *= type_size >> shift64;
+        constexpr Count_T TYPE_SIZE  = sizeof(Type_T);
+        constexpr Count_T TYPE_ALIGN = alignof(Type_T);
 
-            while (offset < size) {
-                des64[offset] = SizeT64{0};
-                ++offset;
-            }
-        } else if constexpr (is_mul4) {
-            Number_T offset = 0;
-            SizeT32 *des32  = reinterpret_cast<SizeT32 *>(des);
+        constexpr bool IS_ALIGNED8 =
+            ((TYPE_ALIGN % alignof(SizeT64Alias)) == 0) && ((TYPE_SIZE % sizeof(SizeT64Alias)) == 0);
 
-            size *= type_size >> shift32;
+        constexpr bool IS_ALIGNED4 =
+            ((TYPE_ALIGN % alignof(SizeT32Alias)) == 0) && ((TYPE_SIZE % sizeof(SizeT32Alias)) == 0);
 
-            while (offset < size) {
-                des32[offset] = SizeT32{0};
-                ++offset;
-            }
-        } else {
-            Number_T offset = 0;
-            SizeT8  *des8   = reinterpret_cast<SizeT8 *>(des);
+        if ((to != nullptr) && (from != nullptr) && (size > 0)) {
+            Count_T count  = static_cast<Count_T>(size);
+            Count_T offset = 0;
 
-            size *= type_size;
+            if constexpr (QentemConfig::Is64bit && IS_ALIGNED8) {
+                SizeT64Alias       *des64 = reinterpret_cast<SizeT64Alias *>(to);
+                const SizeT64Alias *src64 = static_cast<const SizeT64Alias *>(from);
 
-            while (offset < size) {
-                des8[offset] = SizeT8{0};
-                ++offset;
+                count *= (TYPE_SIZE / sizeof(SizeT64Alias));
+
+                do {
+                    des64[offset] = src64[offset];
+                    ++offset;
+                } while (offset < count);
+            } else if constexpr (IS_ALIGNED4) {
+                SizeT32Alias       *des32 = reinterpret_cast<SizeT32Alias *>(to);
+                const SizeT32Alias *src32 = static_cast<const SizeT32Alias *>(from);
+
+                count *= (TYPE_SIZE / sizeof(SizeT32Alias));
+
+                do {
+                    des32[offset] = src32[offset];
+                    ++offset;
+                } while (offset < count);
+            } else {
+                unsigned char       *des8 = reinterpret_cast<unsigned char *>(to);
+                const unsigned char *src8 = static_cast<const unsigned char *>(from);
+
+                count *= TYPE_SIZE;
+
+                do {
+                    des8[offset] = src8[offset];
+                    ++offset;
+                } while (offset < count);
             }
         }
     }
-    /////////////////////////////////////////////////////////////////////
+
     /**
-     * @brief Securely overwrites a memory region with zeros.
+     * @brief Sets the object representation of multiple elements to zero.
      *
-     * Writes zero values through a volatile pointer to prevent the compiler from
-     * optimizing away the memory stores. This function is intended for erasing
-     * sensitive information such as cryptographic keys, passwords, nonces, or
-     * other secret material after use.
+     * @details
+     * Clears `size` consecutive elements by writing zero to their underlying
+     * memory representation. The implementation selects 64-bit, 32-bit, or
+     * byte-wise stores according to the target architecture and the size and
+     * alignment requirements of `Type_T`.
      *
-     * Depending on the size of @p Type_T, the implementation performs the erase
-     * using 64-bit, 32-bit, or 8-bit volatile stores to reduce the number of
-     * memory operations while preserving the erase semantics.
+     * This operation performs raw memory writes. It does not invoke constructors,
+     * assignment operators, destructors, or type-specific initialization.
      *
-     * @warning The memory region must be valid for writing and suitably aligned
-     *          for the selected store width.
+     * @tparam Type_T   The element type of the memory region.
+     * @tparam Number_T The integer type used to specify the number of elements.
      *
-     * @tparam Type_T   Element type of the memory region.
-     * @tparam Number_T Integer type used for the element count.
+     * @param ptr  Pointer to the writable memory region.
+     * @param size Number of elements to clear, not the number of bytes.
+     *             Defaults to one element.
      *
-     * @param ptr  Pointer to the first element to erase.
-     * @param size Number of elements of type @p Type_T to erase.
+     * @pre `ptr` must reference writable storage sufficient for `size` elements.
+     * @pre The element count and resulting byte count must fit in the internal
+     *      size type.
+     *
+     * @warning This function sets memory bytes to zero; it does not perform
+     *          C++ value-initialization. Use it only when an all-zero object
+     *          representation is suitable for the intended type and operation.
+     *
+     * @note A null pointer or a non-positive element count results in no operation.
+     *
+     * @return This function does not return a value.
+     */
+    template <typename Type_T, typename Number_T = SizeT32>
+    QENTEM_INLINE static void SetToZeroByType(Type_T *ptr, Number_T size = 1) noexcept {
+#if defined(__GNUC__) || defined(__clang__)
+        typedef SizeT64 __attribute__((__may_alias__)) SizeT64Alias;
+        typedef SizeT32 __attribute__((__may_alias__)) SizeT32Alias;
+#else
+        using SizeT64Alias = SizeT64;
+        using SizeT32Alias = SizeT32;
+#endif
+
+        using Count_T = decltype(sizeof(Type_T));
+
+        constexpr Count_T TYPE_SIZE  = sizeof(Type_T);
+        constexpr Count_T TYPE_ALIGN = alignof(Type_T);
+
+        constexpr bool IS_ALIGNED8 =
+            ((TYPE_ALIGN % alignof(SizeT64Alias)) == 0) && ((TYPE_SIZE % sizeof(SizeT64Alias)) == 0);
+
+        constexpr bool IS_ALIGNED4 =
+            ((TYPE_ALIGN % alignof(SizeT32Alias)) == 0) && ((TYPE_SIZE % sizeof(SizeT32Alias)) == 0);
+
+        if ((ptr != nullptr) && (size > 0)) {
+            Count_T count  = static_cast<Count_T>(size);
+            Count_T offset = 0;
+
+            if constexpr (QentemConfig::Is64bit && IS_ALIGNED8) {
+                SizeT64Alias      *des64 = reinterpret_cast<SizeT64Alias *>(ptr);
+                const SizeT64Alias value{0};
+
+                count *= (TYPE_SIZE / sizeof(SizeT64Alias));
+
+                do {
+                    des64[offset] = value;
+                    ++offset;
+                } while (offset < count);
+            } else if constexpr (IS_ALIGNED4) {
+                SizeT32Alias      *des32 = reinterpret_cast<SizeT32Alias *>(ptr);
+                const SizeT32Alias value{0};
+
+                count *= (TYPE_SIZE / sizeof(SizeT32Alias));
+
+                do {
+                    des32[offset] = value;
+                    ++offset;
+                } while (offset < count);
+            } else {
+                unsigned char      *des8 = reinterpret_cast<unsigned char *>(ptr);
+                const unsigned char value{0};
+
+                count *= TYPE_SIZE;
+
+                do {
+                    des8[offset] = value;
+                    ++offset;
+                } while (offset < count);
+            }
+        }
+    }
+
+    /**
+     * @brief Erases the contents of a memory region using volatile stores.
+     *
+     * @details
+     * Overwrites the object representations of `size` consecutive elements with
+     * zero. The implementation selects 64-bit, 32-bit, or byte-wise volatile
+     * stores according to the target architecture and the size and alignment
+     * requirements of `Type_T`.
+     *
+     * Unlike ordinary memory clearing, the stores are performed through volatile
+     * pointers to discourage the compiler from eliminating them as dead stores.
+     * The function is also marked as non-inline to discourage optimizations that
+     * could undermine the intended erasure.
+     *
+     * This operation only overwrites the specified memory region. It does not
+     * destroy objects, release memory, clear registers, erase temporary copies,
+     * or guarantee removal of every copy of the sensitive data.
+     *
+     * @tparam Type_T   The element type of the memory region.
+     * @tparam Number_T The integer type used to specify the number of elements.
+     *
+     * @param ptr  Pointer to the writable memory region to erase.
+     * @param size Number of elements to erase, not the number of bytes.
+     *
+     * @pre `ptr` must reference writable storage sufficient for `size` elements.
+     * @pre The element count and resulting byte count must fit in the internal
+     *      size type.
+     *
+     * @warning The erased object representations must not subsequently be used
+     *          as valid values unless their representation permits it.
+     *
+     * @note A null pointer or a non-positive element count results in no operation.
+     *
+     * @note Volatile stores and non-inlining are intended to resist dead-store
+     *       elimination, but the guarantees provided by a particular compiler
+     *       and target platform should be verified.
+     *
+     * @note This function does not provide thread synchronization or guarantee
+     *       protection against copies made elsewhere in the program.
+     *
+     * @return This function does not return a value.
      */
     template <typename Type_T, typename Number_T>
     QENTEM_NOINLINE static void SecureErase(Type_T *ptr, Number_T size) noexcept {
-        constexpr Number_T type_size = sizeof(Type_T);
-        constexpr SizeT32  shift64   = 3U;
-        constexpr SizeT32  shift32   = 2U;
-        constexpr bool     is_mul8   = (type_size == ((type_size >> shift64) << shift64));
-        constexpr bool     is_mul4   = (type_size == ((type_size >> shift32) << shift32));
+#if defined(__GNUC__) || defined(__clang__)
+        typedef SizeT64 __attribute__((__may_alias__)) SizeT64Alias;
+        typedef SizeT32 __attribute__((__may_alias__)) SizeT32Alias;
+#else
+        using SizeT64Alias = SizeT64;
+        using SizeT32Alias = SizeT32;
+#endif
 
-        if constexpr (QentemConfig::Is64bit && is_mul8) {
-            Number_T          offset = 0;
-            volatile SizeT64 *des64  = reinterpret_cast<volatile SizeT64 *>(ptr);
+        using Count_T = decltype(sizeof(Type_T));
 
-            size *= (type_size >> shift64);
+        constexpr Count_T TYPE_SIZE  = sizeof(Type_T);
+        constexpr Count_T TYPE_ALIGN = alignof(Type_T);
 
-            while (offset < size) {
-                des64[offset] = SizeT64{0};
-                ++offset;
+        constexpr bool IS_ALIGNED8 =
+            ((TYPE_ALIGN % alignof(SizeT64Alias)) == 0) && ((TYPE_SIZE % sizeof(SizeT64Alias)) == 0);
+
+        constexpr bool IS_ALIGNED4 =
+            ((TYPE_ALIGN % alignof(SizeT32Alias)) == 0) && ((TYPE_SIZE % sizeof(SizeT32Alias)) == 0);
+
+        if ((ptr != nullptr) && (size > 0)) {
+            Count_T count  = static_cast<Count_T>(size);
+            Count_T offset = 0;
+
+            if constexpr (QentemConfig::Is64bit && IS_ALIGNED8) {
+                volatile SizeT64Alias *des64 = reinterpret_cast<volatile SizeT64Alias *>(ptr);
+                const SizeT64Alias     value{0};
+
+                count *= (TYPE_SIZE / sizeof(SizeT64Alias));
+
+                do {
+                    des64[offset] = value;
+                    ++offset;
+                } while (offset < count);
+            } else if constexpr (IS_ALIGNED4) {
+                volatile SizeT32Alias *des32 = reinterpret_cast<volatile SizeT32Alias *>(ptr);
+                const SizeT32Alias     value{0};
+
+                count *= (TYPE_SIZE / sizeof(SizeT32Alias));
+
+                do {
+                    des32[offset] = value;
+                    ++offset;
+                } while (offset < count);
+            } else {
+                volatile unsigned char *des8 = reinterpret_cast<volatile unsigned char *>(ptr);
+                const unsigned char     value{0};
+
+                count *= TYPE_SIZE;
+
+                do {
+                    des8[offset] = value;
+                    ++offset;
+                } while (offset < count);
             }
-        } else if constexpr (is_mul4) {
-            Number_T          offset = 0;
-            volatile SizeT32 *des32  = reinterpret_cast<volatile SizeT32 *>(ptr);
+        }
+    }
 
-            size *= (type_size >> shift32);
+    /**
+     * @brief Assigns the same value to multiple consecutive elements.
+     *
+     * @details
+     * Assigns `value` to each of the `size` consecutive elements in the memory
+     * region. The assignment is performed using the element's assignment
+     * operator, preserving its normal type-specific assignment behavior.
+     *
+     * Unlike raw memory operations, this function performs typed assignments
+     * and can therefore be used with types that implement appropriate assignment
+     * semantics.
+     *
+     * @tparam Type_T  The element type of the destination memory region.
+     * @tparam Value_T The type of the value assigned to each element.
+     *
+     * @param ptr   Pointer to the writable array of elements.
+     * @param value Value assigned to every element.
+     * @param size  Number of elements to assign.
+     *
+     * @pre `ptr` must reference writable storage containing at least `size`
+     *      existing elements.
+     * @pre `Type_T` must be assignable from `Value_T`.
+     *
+     * @note A null pointer or a zero element count results in no operation.
+     *
+     * @return This function does not return a value.
+     */
+    template <typename Type_T, typename Value_T>
+    QENTEM_INLINE static void SetToValue(Type_T *ptr, Value_T value, SizeT size) noexcept {
+        if ((ptr != nullptr) && (size > 0)) {
+            SizeT offset = 0;
 
-            while (offset < size) {
-                des32[offset] = SizeT32{0};
+            do {
+                ptr[offset] = value;
                 ++offset;
-            }
-        } else {
-            Number_T         offset = 0;
-            volatile SizeT8 *des8   = reinterpret_cast<volatile SizeT8 *>(ptr);
-
-            size *= type_size;
-
-            while (offset < size) {
-                des8[offset] = SizeT8{0};
-                ++offset;
-            }
+            } while (offset != size);
         }
     }
     /////////////////////////////////////////////////////////////////////
@@ -163,16 +385,6 @@ struct MemoryUtils {
     //     }
     // }
     /////////////////////////////////////////////////////////////////////
-    template <typename Type_T, typename Value_T>
-    QENTEM_INLINE static void SetToValue(Type_T *src, Value_T value, SizeT size) noexcept {
-        SizeT offset = 0;
-
-        while (offset < size) {
-            src[offset] = value;
-            ++offset;
-        }
-    }
-    /////////////////////////////////////////////////////////////////////
     // size = the number of bytes
     // template <typename Number_T>
     // QENTEM_INLINE static void Copy(void *to, const void *from, Number_T size) noexcept {
@@ -205,51 +417,52 @@ struct MemoryUtils {
     //         ++offset;
     //     }
     // }
-    /////////////////////////////////////////////////////////////////////
-    template <typename Type_T, typename Number_T>
-    QENTEM_INLINE static void CopyTo(Type_T *to, const void *from, Number_T size) noexcept {
-        constexpr Number_T type_size = sizeof(Type_T);
-        constexpr SizeT32  shift64   = 3U;
-        constexpr SizeT32  shift32   = 2U;
-        constexpr bool     is_mul8   = (type_size == ((type_size >> shift64) << shift64));
-        constexpr bool     is_mul4   = (type_size == ((type_size >> shift32) << shift32));
 
-        if constexpr (QentemConfig::Is64bit && is_mul8) {
-            Number_T       offset = 0;
-            SizeT64       *des64  = reinterpret_cast<SizeT64 *>(to);
-            const SizeT64 *src64  = static_cast<const SizeT64 *>(from);
-
-            size *= type_size >> shift64;
-
-            while (offset < size) {
-                des64[offset] = src64[offset];
-                ++offset;
-            }
-        } else if constexpr (is_mul4) {
-            Number_T       offset = 0;
-            SizeT32       *des32  = reinterpret_cast<SizeT32 *>(to);
-            const SizeT32 *src32  = static_cast<const SizeT32 *>(from);
-
-            size *= type_size >> shift32;
-
-            while (offset < size) {
-                des32[offset] = src32[offset];
-                ++offset;
-            }
-        } else {
-            Number_T      offset = 0;
-            SizeT8       *des8   = reinterpret_cast<SizeT8 *>(to);
-            const SizeT8 *src8   = static_cast<const SizeT8 *>(from);
-
-            size *= type_size;
-
-            while (offset < size) {
-                des8[offset] = src8[offset];
-                ++offset;
-            }
-        }
-    }
-    /////////////////////////////////////////////////////////////////////
+    /**
+     * @brief Rounds a size up to the next power of two.
+     *
+     * @details
+     * Returns the smallest power of two that is greater than or equal to
+     * `n_size`, with a minimum result of two.
+     *
+     * The implementation determines the position of the most significant set
+     * bit and constructs the corresponding power of two. If that value is
+     * smaller than the requested size, it advances to the next power of two.
+     *
+     * The function performs no runtime allocation or memory operations and
+     * can be evaluated at compile time.
+     *
+     * @tparam Number_T The unsigned integer type used for the size.
+     *
+     * @param n_size The size to round up.
+     *
+     * @return The smallest power of two greater than or equal to `n_size`,
+     *         with a minimum value of two.
+     *
+     * @pre `Number_T` must be an unsigned integer type capable of representing
+     *      at least the value two.
+     * @pre `n_size` must not exceed the highest power of two representable
+     *      by `Number_T`.
+     *
+     * @note Values of zero and one both produce a result of two.
+     * @note If `n_size` is already a power of two, it is returned unchanged.
+     *
+     * @par Examples
+     * @code
+     * AlignToPow2(0)  //  2
+     * AlignToPow2(1)  //  2
+     * AlignToPow2(2)  //  2
+     * AlignToPow2(3)  //  4
+     * AlignToPow2(4)  //  4
+     * AlignToPow2(5)  //  8
+     * AlignToPow2(8)  //  8
+     * AlignToPow2(9)  // 16
+     * AlignToPow2(17) // 32
+     * @endcode
+     *
+     * @warning A value greater than the highest representable power of two
+     *          cannot be rounded up without integer overflow.
+     */
     template <typename Number_T>
     QENTEM_INLINE static constexpr Number_T AlignToPow2(Number_T n_size) noexcept {
         // Ensure scanned n_size is >= 2, so msb >= 1.
