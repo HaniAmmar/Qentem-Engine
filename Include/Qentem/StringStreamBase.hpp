@@ -410,9 +410,10 @@ struct StringStreamBase {
             return;
         }
 
-        Char_T       *old_storage    = Storage();
-        SizeT         old_capacity   = Capacity();
-        const SizeT32 aligned_length = (((Length() * sizeof(Char_T)) + long_m1) & ~long_m1) / sizeof(SystemLong);
+        Char_T       *old_storage  = Storage();
+        SizeT         old_capacity = Capacity();
+        const SizeT32 aligned_length =
+            static_cast<SizeT32>(((Length() * sizeof(Char_T)) + long_m1) & ~long_m1) / sizeof(SystemLong);
 
         reserve(new_capacity);
 
