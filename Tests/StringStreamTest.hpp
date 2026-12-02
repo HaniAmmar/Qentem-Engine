@@ -168,7 +168,7 @@ static void TestStringStream1(QTest &test) {
     const SizeT e_str_cap = ss2.Capacity();
     char       *e_str     = ss2.Detach();
     const bool  is_equal  = StringUtils::IsEqual(e_str, "abc", SizeT{3});
-    Reserver::Release(e_str, e_str_cap);
+    Reserver::Release(e_str, static_cast<SystemLong>(e_str_cap));
 
     test.IsTrue(is_equal, __LINE__);
 

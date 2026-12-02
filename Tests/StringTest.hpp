@@ -128,7 +128,7 @@ static void TestString1(QTest &test) {
     const SizeT str_cap = str1.Capacity();
     str_ptr             = str1.Detach();
     test.IsEqual(str_ptr[0], 'A', __LINE__);
-    Reserver::Release(str_ptr, str_cap + 1);
+    Reserver::Release(str_ptr, static_cast<SystemLong>(str_cap + 1));
 
     char   *tmp_size_2 = Reserver::Reserve<char>(3); // 2 + null
     QString str_size_2;
