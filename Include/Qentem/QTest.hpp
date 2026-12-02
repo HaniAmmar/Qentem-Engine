@@ -86,7 +86,7 @@ struct QTest {
     QENTEM_NOINLINE void IsTrue(bool value, LineNumber_T line) {
         if ((!error_ || continue_on_error_) && !value) {
             error_ = true;
-            QTest::PrintErrorMessage(false, "false", "true", line);
+            QTest::PrintErrorMessage(true, "false", "true", line);
         }
     }
 
@@ -94,7 +94,7 @@ struct QTest {
     QENTEM_NOINLINE void IsFalse(bool value, LineNumber_T line) {
         if ((!error_ || continue_on_error_) && value) {
             error_ = true;
-            QTest::PrintErrorMessage(false, "true", "false", line);
+            QTest::PrintErrorMessage(true, "true", "false", line);
         }
     }
 
@@ -102,7 +102,7 @@ struct QTest {
     QENTEM_NOINLINE void IsNull(const void *value, LineNumber_T line) {
         if ((!error_ || continue_on_error_) && (value != nullptr)) {
             error_ = true;
-            QTest::PrintErrorMessage(false, value, "null", line);
+            QTest::PrintErrorMessage(true, value, "null", line);
         }
     }
 
@@ -110,7 +110,7 @@ struct QTest {
     QENTEM_NOINLINE void IsNotNull(const void *value, LineNumber_T line) {
         if ((!error_ || continue_on_error_) && (value == nullptr)) {
             error_ = true;
-            QTest::PrintErrorMessage(true, "null", "null", line);
+            QTest::PrintErrorMessage(false, "null", "null", line);
         }
     }
 
@@ -118,7 +118,7 @@ struct QTest {
     QENTEM_NOINLINE void IsEqual(const Value1_T &left, const Value2_T &right, LineNumber_T line) {
         if ((!error_ || continue_on_error_) && (left != right)) {
             error_ = true;
-            QTest::PrintErrorMessage(false, left, right, line);
+            QTest::PrintErrorMessage(true, left, right, line);
         }
     }
 
@@ -126,7 +126,63 @@ struct QTest {
     QENTEM_NOINLINE void IsNotEqual(const Value1_T &left, const Value2_T &right, LineNumber_T line) {
         if ((!error_ || continue_on_error_) && (left == right)) {
             error_ = true;
-            QTest::PrintErrorMessage(true, left, right, line);
+            QTest::PrintErrorMessage(false, left, right, line);
+        }
+    }
+
+    template <typename Number_T, typename LineNumber_T>
+    QENTEM_NOINLINE void IsEqualBytes(const void *left, const void *right, Number_T Length, LineNumber_T line) {
+        if (!error_ || continue_on_error_) {
+            StringView<SizeT8> left_str  = StringView<SizeT8>{static_cast<const SizeT8 *>(left), Length};
+            StringView<SizeT8> right_str = StringView<SizeT8>{static_cast<const SizeT8 *>(right), Length};
+
+            if (left_str != right_str) {
+                SizeT length_hex = (Length * SizeT{2U});
+
+                char *buffer_1 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
+                char *buffer_2 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
+
+                MemoryUtils::SetToZeroByType(buffer_1, length_hex);
+                MemoryUtils::SetToZeroByType(buffer_2, length_hex);
+
+                Digit::ToHex(buffer_1, left_str.First(), Length);
+                Digit::ToHex(buffer_2, right_str.First(), Length);
+
+                error_ = true;
+                QTest::PrintErrorMessage(true, StringView<char>{buffer_1, length_hex},
+                                         StringView<char>{buffer_2, length_hex}, line);
+
+                Reserver::Release(buffer_1, static_cast<SystemLong>(length_hex));
+                Reserver::Release(buffer_2, static_cast<SystemLong>(length_hex));
+            }
+        }
+    }
+
+    template <typename Number_T, typename LineNumber_T>
+    QENTEM_NOINLINE void IsNotEqualBytes(const void *left, const void *right, Number_T Length, LineNumber_T line) {
+        if (!error_ || continue_on_error_) {
+            StringView<SizeT8> left_str  = StringView<SizeT8>{static_cast<const SizeT8 *>(left), Length};
+            StringView<SizeT8> right_str = StringView<SizeT8>{static_cast<const SizeT8 *>(right), Length};
+
+            if (left_str == right_str) {
+                SizeT length_hex = (Length * SizeT{2U});
+
+                char *buffer_1 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
+                char *buffer_2 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
+
+                MemoryUtils::SetToZeroByType(buffer_1, length_hex);
+                MemoryUtils::SetToZeroByType(buffer_2, length_hex);
+
+                Digit::ToHex(buffer_1, left_str.First(), Length);
+                Digit::ToHex(buffer_2, right_str.First(), Length);
+
+                error_ = true;
+                QTest::PrintErrorMessage(false, StringView<char>{buffer_1, length_hex},
+                                         StringView<char>{buffer_2, length_hex}, line);
+
+                Reserver::Release(buffer_1, static_cast<SystemLong>(length_hex));
+                Reserver::Release(buffer_2, static_cast<SystemLong>(length_hex));
+            }
         }
     }
 
@@ -135,8 +191,8 @@ struct QTest {
                                            LineNumber_T line) {
         QConsole::Print(QConsole::GetColor(QConsole::Color::ErrorColor), "Failed",
                         QConsole::GetColor(QConsole::Color::EndColor), ": ", part_name_, '\n');
-        QConsole::Print(file_fullname_, ":", line, ":\n Should", (equal ? " not " : " "), "equal: `", value2,
-                        "`\n     Returned: `", value1, "`\n\n");
+        QConsole::Print(file_fullname_, ":", line, ":\n Should", (equal ? " " : " not "), "equal: `", value2, "`\n",
+                        (equal ? "" : "    "), "     Returned: `", value1, "`\n\n");
 
         QConsole::Flush();
 
