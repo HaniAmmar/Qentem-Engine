@@ -294,8 +294,10 @@ struct String {
 
             if (capacity > Capacity()) {
                 expand(capacity);
-            } else if ((capacity < Capacity()) && Reserver::Shrink(Storage(), Capacity(), capacity)) {
-                capacity = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(capacity + SizeT{1}) / sizeof(Char_T));
+            } else if ((capacity < Capacity()) && Reserver::Shrink(Storage(), static_cast<SystemLong>(Capacity()),
+                                                                   static_cast<SystemLong>(capacity))) {
+                capacity = static_cast<SizeT>(
+                    Reserver::RoundUpBytes<Char_T>(static_cast<SystemLong>(capacity + SizeT{1})) / sizeof(Char_T));
                 --capacity;
                 setCapacity(capacity);
             }
@@ -512,8 +514,10 @@ struct String {
     }
 
     QENTEM_NOINLINE void expand(SizeT new_capacity) {
-        if (Reserver::TryExpand(Storage(), Capacity(), new_capacity + SizeT{1})) {
-            new_capacity = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(new_capacity + SizeT{1}) / sizeof(Char_T));
+        if (Reserver::TryExpand(Storage(), static_cast<SystemLong>(Capacity()),
+                                static_cast<SystemLong>(new_capacity + SizeT{1}))) {
+            new_capacity = static_cast<SizeT>(
+                Reserver::RoundUpBytes<Char_T>(static_cast<SystemLong>(new_capacity + SizeT{1})) / sizeof(Char_T));
             --new_capacity;
             setCapacity(new_capacity);
             return;
@@ -531,14 +535,15 @@ struct String {
     }
 
     void reserve(SizeT capacity) {
-        capacity = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(capacity + SizeT{1}) / sizeof(Char_T));
-        setStorage(Reserver::Reserve<Char_T>(capacity));
+        capacity = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(static_cast<SystemLong>(capacity + SizeT{1})) /
+                                      sizeof(Char_T));
+        setStorage(Reserver::Reserve<Char_T>(static_cast<SystemLong>(capacity)));
         --capacity;
         setCapacity(capacity);
     }
 
     QENTEM_INLINE static void release(Char_T *storage, SizeT capacity) {
-        Reserver::Release(storage, (capacity + SizeT{1}));
+        Reserver::Release(storage, static_cast<SystemLong>(capacity + SizeT{1}));
     }
 
     Char_T *storage_{nullptr};

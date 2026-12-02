@@ -570,7 +570,7 @@ struct Deque {
      */
     void reserve(SizeT capacity) {
         setCapacity(MemoryUtils::AlignToPow2(capacity));
-        setStorage(Reserver::Reserve<Type_T>(Capacity()));
+        setStorage(Reserver::Reserve<Type_T>(static_cast<SystemLong>(Capacity())));
         setPopCount(0);
     }
 
@@ -611,7 +611,7 @@ struct Deque {
         }
 
         // 4) Clean up old buffer and reset head/index
-        Reserver::Release(old_storage, old_capacity);
+        Reserver::Release(old_storage, static_cast<SystemLong>(old_capacity));
         setHead(0);
     }
 
@@ -632,7 +632,7 @@ struct Deque {
      */
     QENTEM_INLINE void dispose() {
         clear();
-        Reserver::Release(storage_, capacity_);
+        Reserver::Release(storage_, static_cast<SystemLong>(capacity_));
     }
 
     // Underlying buffer pointer and indices

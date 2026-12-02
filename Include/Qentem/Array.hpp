@@ -21,22 +21,22 @@ namespace Qentem {
 struct ArrayReserverBackend {
     template <typename Type_T>
     QENTEM_INLINE static Type_T *Reserve(SizeT &capacity) {
-        return Reserver::Reserve<Type_T>(capacity);
+        return Reserver::Reserve<Type_T>(static_cast<SystemLong>(capacity));
     }
 
     template <typename Type_T>
     QENTEM_INLINE static void Release(Type_T *storage, SizeT capacity) {
-        Reserver::Release(storage, capacity);
+        Reserver::Release(storage, static_cast<SystemLong>(capacity));
     }
 
     template <typename Type_T>
     QENTEM_INLINE static bool Shrink(Type_T *storage, SizeT from_size, SizeT &to_size) noexcept {
-        return Reserver::Shrink<Type_T>(storage, from_size, to_size);
+        return Reserver::Shrink<Type_T>(storage, static_cast<SystemLong>(from_size), static_cast<SystemLong>(to_size));
     }
 
     template <typename Type_T>
     QENTEM_INLINE static bool TryExpand(Type_T *storage, SizeT from_size, SizeT &to_size) noexcept {
-        return Reserver::TryExpand(storage, from_size, to_size);
+        return Reserver::TryExpand(storage, static_cast<SystemLong>(from_size), static_cast<SystemLong>(to_size));
     }
 };
 

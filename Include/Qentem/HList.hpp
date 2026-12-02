@@ -29,22 +29,22 @@ namespace Qentem {
 struct HListReserverBackend {
     template <typename HItem_T, typename Number_T>
     QENTEM_INLINE static HItem_T *Reserve(Number_T &capacity) {
-        return Reserver::Reserve<HItem_T>(capacity);
+        return Reserver::Reserve<HItem_T>(static_cast<SystemLong>(capacity));
     }
 
     template <typename HItem_T, typename Number_T>
     QENTEM_INLINE static void Release(HItem_T *storage, Number_T capacity) {
-        Reserver::Release(storage, capacity);
+        Reserver::Release(storage, static_cast<SystemLong>(capacity));
     }
 
     template <typename HItem_T, typename Number_T>
     QENTEM_INLINE static bool Shrink(HItem_T *storage, Number_T from_size, Number_T &to_size) noexcept {
-        return Reserver::Shrink<HItem_T>(storage, from_size, to_size);
+        return Reserver::Shrink<HItem_T>(storage, static_cast<SystemLong>(from_size), static_cast<SystemLong>(to_size));
     }
 
     template <typename HItem_T, typename Number_T>
     QENTEM_INLINE static bool TryExpand(HItem_T *storage, Number_T from_size, Number_T &to_size) noexcept {
-        return Reserver::TryExpand(storage, from_size, to_size);
+        return Reserver::TryExpand(storage, static_cast<SystemLong>(from_size), static_cast<SystemLong>(to_size));
     }
 };
 

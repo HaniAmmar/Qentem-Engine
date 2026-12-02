@@ -31,25 +31,25 @@ namespace Qentem {
 struct StringStreamReserverBackend {
     template <typename Char_T>
     QENTEM_INLINE static Char_T *Reserve(SizeT &capacity) {
-        capacity = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(capacity) / sizeof(Char_T));
-        return Reserver::Reserve<Char_T>(capacity);
+        capacity = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(SystemLong(capacity)) / sizeof(Char_T));
+        return Reserver::Reserve<Char_T>(static_cast<SystemLong>(capacity));
     }
 
     template <typename Char_T>
     QENTEM_INLINE static void Release(Char_T *storage, SizeT capacity) {
-        Reserver::Release(storage, capacity);
+        Reserver::Release(storage, static_cast<SystemLong>(capacity));
     }
 
     template <typename Char_T>
     QENTEM_INLINE static bool Shrink(Char_T *storage, SizeT from_size, SizeT &to_size) noexcept {
-        to_size = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(to_size) / sizeof(Char_T));
-        return Reserver::Shrink<Char_T>(storage, from_size, to_size);
+        to_size = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(static_cast<SystemLong>(to_size)) / sizeof(Char_T));
+        return Reserver::Shrink<Char_T>(storage, static_cast<SystemLong>(from_size), static_cast<SystemLong>(to_size));
     }
 
     template <typename Char_T>
     QENTEM_INLINE static bool TryExpand(Char_T *storage, SizeT from_size, SizeT &to_size) noexcept {
-        to_size = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(to_size) / sizeof(Char_T));
-        return Reserver::TryExpand(storage, from_size, to_size);
+        to_size = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(static_cast<SystemLong>(to_size)) / sizeof(Char_T));
+        return Reserver::TryExpand(storage, static_cast<SystemLong>(from_size), static_cast<SystemLong>(to_size));
     }
 };
 

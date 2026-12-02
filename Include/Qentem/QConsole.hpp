@@ -135,7 +135,7 @@ struct QConsole {
     }
 
   private:
-    QENTEM_NOINLINE static void writeAll(const char *data, SizeT32 length) noexcept {
+    QENTEM_NOINLINE static void writeAll(const char *data, SystemLong length) noexcept {
 #if defined(_WIN32)
         DWORD written = 0;
 
@@ -155,7 +155,7 @@ struct QConsole {
             const SystemLongI written = SystemCall(__NR_write, 1, reinterpret_cast<SystemLongI>(data), length);
 
             if (written > 0) {
-                length -= static_cast<SizeT32>(written);
+                length -= static_cast<SystemLong>(written);
                 data += written;
                 continue;
             }
@@ -171,7 +171,7 @@ struct QConsole {
             const SystemLongI written = ::write(1, data, length); // stdout
 
             if (written > 0) {
-                length -= static_cast<SizeT32>(written);
+                length -= static_cast<SystemLong>(written);
                 data += written;
                 continue;
             }
@@ -186,7 +186,7 @@ struct QConsole {
     }
 
     QENTEM_NOINLINE static void flush() noexcept {
-        writeAll(buffer_.First(), buffer_.Length());
+        writeAll(buffer_.First(), static_cast<SystemLong>(buffer_.Length()));
         buffer_.Clear();
     }
 

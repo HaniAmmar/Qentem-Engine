@@ -40,7 +40,7 @@ struct ArrayPageBackend {
         capacity = (capacity_bytes / sizeof(Type_T));
 #endif
 
-        return static_cast<Type_T *>(SystemMemory::Reserve(capacity_bytes));
+        return static_cast<Type_T *>(SystemMemory::Reserve(static_cast<SystemLong>(capacity_bytes)));
     }
 
     template <typename Type_T>
@@ -83,7 +83,8 @@ struct ArrayPageBackend {
             const SizeT to_size_bytes   = SystemMemory::AlignToPageSize<SizeT>(to_size * sizeof(Type_T));
 
             if ((to_size_bytes > from_size_bytes) &&
-                SystemMemory::ExpandPages(storage, from_size_bytes, to_size_bytes)) {
+                SystemMemory::ExpandPages(storage, static_cast<SystemLong>(from_size_bytes),
+                                          static_cast<SystemLong>(to_size_bytes))) {
                 to_size = (to_size_bytes / sizeof(Type_T));
 
                 return true;
