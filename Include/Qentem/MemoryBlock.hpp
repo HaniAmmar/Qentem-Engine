@@ -333,7 +333,12 @@ struct MemoryBlock {
         if ((table[table_index] & mask) != mask) {
             __builtin_trap(); // Double free
         }
+
+        if (table[table_index] == 0) {
+            __builtin_trap(); // Double free
+        }
 #endif
+
         table[table_index] &= ~mask;
 
         chunks += bit_index;
@@ -348,6 +353,10 @@ struct MemoryBlock {
 
 #if defined(QENTEM_DEBUG) && !defined(_WIN32)
             if ((table[table_index] & mask) != mask) {
+                __builtin_trap(); // Double free
+            }
+
+            if (table[table_index] == 0) {
                 __builtin_trap(); // Double free
             }
 #endif
