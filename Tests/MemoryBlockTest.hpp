@@ -62,16 +62,14 @@ inline static bool TestMemoryBlockSeedTableEnd(QTest &test, LiteArray<SystemLong
 
 inline static bool TestMemoryBlockVerifyTable(LiteArray<SystemLong> &table1, SystemLong *table2) {
     SizeT index = 0;
+    bool  pass  = true;
 
     while (index < table1.Size()) {
-        if (table1.Storage()[index] != table2[index]) {
-            return false;
-        }
-
+        pass &= (table1.Storage()[index] == table2[index]);
         ++index;
     }
 
-    return true;
+    return pass;
 }
 
 inline static bool TestMemoryBlockVerifyAlignment(void *ptr, SystemLong alignment) {
@@ -88,7 +86,8 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
                             SystemLong expected_capacity) {
     using MemoryBlockT = MemoryBlock<Alignment_T>;
 
-    MemoryBlockT mb{capacity};
+    MemoryBlockT mb_{capacity};
+    MemoryBlockT mb{QUtility::Move(mb_)};
     SystemLong   reserve_bit_index;
     SystemLong   reserve_table_index;
 
@@ -126,9 +125,13 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
     SystemLong unusable_regions     = diff / Alignment_T;
     SystemLong unusable_regions_rem = diff % Alignment_T;
 
+#ifdef QENTEM_SYSTEM_MEMORY_FALLBACK
     if (unusable_regions_rem != 0) {
         ++unusable_regions;
     }
+#else
+    test.IsEqual(unusable_regions_rem, SystemLong{0}, __LINE__);
+#endif
 
     test.IsEqual((mb.Capacity() - mb.UsableSize()) / Alignment_T, unusable_regions, __LINE__);
 

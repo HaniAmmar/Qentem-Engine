@@ -72,6 +72,17 @@ static void TestHArray1(QTest &test) {
     test.IsEqual(numbers1.Capacity(), 32U, __LINE__);
     test.IsNotNull(numbers1.First(), __LINE__);
 
+    numbers1.Resize(4);
+    test.IsEqual(numbers1.Size(), 0U, __LINE__);
+    test.IsEqual(numbers1.Capacity(), 4U, __LINE__);
+    test.IsNotNull(numbers1.First(), __LINE__);
+
+    numbers1.Resize(18);
+    numbers1.Reserve(4);
+    test.IsEqual(numbers1.Size(), 0U, __LINE__);
+    test.IsEqual(numbers1.Capacity(), 4U, __LINE__);
+    test.IsNotNull(numbers1.First(), __LINE__);
+
     numbers2.Resize(4);
     test.IsEqual(numbers2.Size(), 0U, __LINE__);
     test.IsEqual(numbers2.Capacity(), 4U, __LINE__);
@@ -316,6 +327,11 @@ static void TestHArray4(QTest &test) {
     SizeT32       *value;
     const SizeT32 *value2;
 
+    SizeT key_index = 100;
+
+    test.IsNull(numbers1.GetItem("key11", 5), __LINE__);
+    test.IsFalse(numbers1.GetIndex(key_index, "key100", 6), __LINE__);
+
     numbers1["key1"] = 10;
     numbers1["key2"] = 20;
     numbers1["key3"] = 30;
@@ -325,8 +341,7 @@ static void TestHArray4(QTest &test) {
     numbers1["key7"] = 70;
     numbers1["key8"] = 80;
 
-    SizeT key_index = 100;
-
+    test.IsFalse(numbers1.GetIndex(key_index, "key100", 6), __LINE__);
     numbers1.GetIndex(key_index, "key1", 4);
     test.IsEqual(key_index, 0U, __LINE__);
     numbers1.GetIndex(key_index, "key2", 4);
@@ -371,6 +386,8 @@ static void TestHArray4(QTest &test) {
     test.IsEqual(numbers1["key8"], 800U, __LINE__);
     test.IsEqual(numbers1["key9"], 900U, __LINE__);
     test.IsEqual(numbers1["key10"], 1000U, __LINE__);
+    test.IsNotNull(numbers1.GetItem("key10", 5), __LINE__);
+    test.IsNull(numbers1.GetItem("key11", 5), __LINE__);
 
     SizeT          index = 0;
     const SizeT32 *val   = numbers1.GetValueAt(index);
@@ -408,6 +425,23 @@ static void TestHArray4(QTest &test) {
     val = numbers1.GetValueAt(++index);
     test.IsNotNull(val, __LINE__);
     test.IsEqual(*val, 900U, __LINE__);
+
+    {
+        const HashArray1 tmp = numbers1;
+        const HashArray1 tmp1{};
+        val = tmp.GetValueAt(SizeT{255});
+        test.IsNull(val, __LINE__);
+
+        val = tmp.GetValueAt(index);
+        test.IsNotNull(val, __LINE__);
+        test.IsEqual(*val, 900U, __LINE__);
+
+        test.IsNotNull(tmp.GetItem("key10", 5), __LINE__);
+        test.IsNull(tmp.GetItem("key11", 5), __LINE__);
+        test.IsFalse(tmp.GetIndex(key_index, "key100", 6), __LINE__);
+
+        test.IsNull(tmp1.GetItem("key11", 5), __LINE__);
+    }
 
     val = numbers1.GetValueAt(++index);
     test.IsNotNull(val, __LINE__);
@@ -1093,6 +1127,8 @@ static void TestHArraySort(QTest &test) {
 static void TestHArrayNumeric(QTest &test) {
     HArray<unsigned, unsigned> numbers(8);
 
+    unsigned index = 99;
+
     // Test insertions and lookups
     numbers[0U]  = 100U;
     numbers[10U] = 200U;
@@ -1105,7 +1141,57 @@ static void TestHArrayNumeric(QTest &test) {
     test.IsEqual(numbers[10U], 200U, __LINE__);
     test.IsEqual(numbers[20U], 300U, __LINE__);
     test.IsEqual(numbers[30U], 400U, __LINE__);
+    test.IsFalse(numbers.Has(300U), __LINE__);
+    test.IsTrue(numbers.Has(30U), __LINE__);
 
+    test.IsNotNull(numbers.GetItem(30U), __LINE__);
+    test.IsNull(numbers.GetItem(500), __LINE__);
+    test.IsTrue(numbers.GetItemAt(1U), __LINE__);
+    test.IsFalse(numbers.GetItemAt(500), __LINE__);
+
+    test.IsNotNull(numbers.GetItem(30U), __LINE__);
+    test.IsNull(numbers.GetItem(500), __LINE__);
+    test.IsTrue(numbers.GetItemAt(1U), __LINE__);
+    test.IsFalse(numbers.GetItemAt(500), __LINE__);
+
+    test.IsTrue(numbers.GetIndex(index, 10U), __LINE__);
+    test.IsEqual(index, 1U, __LINE__);
+    test.IsFalse(numbers.GetIndex(index, 500), __LINE__);
+
+    {
+        const HArray<unsigned, unsigned> tmp{numbers};
+        const HArray<unsigned, unsigned> tmp2{};
+        HArray<unsigned, unsigned>       tmp3{};
+
+        test.IsNotNull(tmp.GetItem(30U), __LINE__);
+        test.IsNull(tmp.GetItem(500), __LINE__);
+        test.IsTrue(tmp.GetItemAt(1U), __LINE__);
+        test.IsFalse(tmp.GetItemAt(500), __LINE__);
+
+        test.IsFalse(tmp.Has(300U), __LINE__);
+        test.IsTrue(tmp.Has(30U), __LINE__);
+        test.IsTrue(tmp.GetIndex(index, 10U), __LINE__);
+        test.IsEqual(index, 1U, __LINE__);
+        test.IsFalse(tmp.GetIndex(index, 500), __LINE__);
+        /////////////
+        test.IsNull(tmp2.GetItem(30U), __LINE__);
+        test.IsNull(tmp2.GetItem(500), __LINE__);
+        test.IsFalse(tmp3.Has(1U), __LINE__);
+        test.IsFalse(tmp2.GetItemAt(1U), __LINE__);
+        test.IsFalse(tmp2.GetItemAt(500), __LINE__);
+
+        test.IsFalse(tmp2.GetIndex(index, 10U), __LINE__);
+        test.IsFalse(tmp2.GetIndex(index, 500), __LINE__);
+        /////////////
+        test.IsNull(tmp3.GetItem(30U), __LINE__);
+        test.IsNull(tmp3.GetItem(500), __LINE__);
+        test.IsFalse(tmp3.GetItemAt(1U), __LINE__);
+        test.IsFalse(tmp3.Has(1U), __LINE__);
+        test.IsFalse(tmp3.GetItemAt(500), __LINE__);
+
+        test.IsFalse(tmp3.GetIndex(index, 10U), __LINE__);
+        test.IsFalse(tmp3.GetIndex(index, 500), __LINE__);
+    }
     // Test updating values
     numbers[10U] = 1234U;
     test.IsEqual(numbers.Size(), SizeT{4}, __LINE__);

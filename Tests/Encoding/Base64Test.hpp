@@ -177,6 +177,10 @@ static void TestBase64Decode(QTest &test, StringStream<char> &stream) {
     test.IsFalse(Base64::Decode(stream, in.First(), in.Length()), __LINE__);
     stream.Clear();
 
+    in = "=A";
+    test.IsFalse(Base64::Decode(stream, in.First(), in.Length()), __LINE__);
+    stream.Clear();
+
     in = "A=";
     test.IsFalse(Base64::Decode(stream, in.First(), in.Length()), __LINE__);
     stream.Clear();
@@ -227,10 +231,29 @@ static void TestBase64Decode(QTest &test, StringStream<char> &stream) {
     test.IsTrue(status == Base64::DecodeStatus::Complete, __LINE__);
     test.IsEqual(stream, out, __LINE__);
     stream.Clear();
+    ///////////////////////////////////////////////
+    SizeT offset = 0;
 
-    for (SizeT i = 0; i < in.Length(); ++i) {
-        status = Base64::DecodeStream(record, stream, (in.First() + i), SizeT{1});
+    while (offset < in.Length()) {
+        status = Base64::DecodeStream(record, stream, (in.First() + offset), SizeT{2});
+        offset += 2;
     }
+
+    test.IsTrue(status == Base64::DecodeStatus::Complete, __LINE__);
+    test.IsEqual(stream, out, __LINE__);
+    stream.Clear();
+    ///////////////////////////////////////////////
+    status = Base64::DecodeStream(record, stream, in.First(), SizeT{2});
+    status = Base64::DecodeStream(record, stream, (in.First() + 2), SizeT{1});
+    status = Base64::DecodeStream(record, stream, (in.First() + 3), SizeT{1});
+
+    test.IsTrue(status == Base64::DecodeStatus::Complete, __LINE__);
+    test.IsEqual(stream, out, __LINE__);
+    stream.Clear();
+    ///////////////////////////////////////////////
+    status = Base64::DecodeStream(record, stream, in.First(), SizeT{1});
+    status = Base64::DecodeStream(record, stream, (in.First() + 1), SizeT{1});
+    status = Base64::DecodeStream(record, stream, (in.First() + 2), SizeT{2});
 
     test.IsTrue(status == Base64::DecodeStatus::Complete, __LINE__);
     test.IsEqual(stream, out, __LINE__);
@@ -286,6 +309,54 @@ static void TestBase64Decode(QTest &test, StringStream<char> &stream) {
     Base64::Decode(stream, in.First(), in.Length());
     test.IsEqual(stream, out, __LINE__);
     stream.Clear();
+
+    ///////////////////////////////////////////////
+    in  = "YW94";
+    out = "aox";
+
+    offset = 0;
+
+    while (offset < in.Length()) {
+        status = Base64::DecodeStream(record, stream, (in.First() + offset), SizeT{2});
+        offset += 2;
+    }
+
+    test.IsTrue(status == Base64::DecodeStatus::Complete, __LINE__);
+    test.IsEqual(stream, out, __LINE__);
+    stream.Clear();
+    ///////////////////////////////////////////////
+    status = Base64::DecodeStream(record, stream, in.First(), SizeT{2});
+    status = Base64::DecodeStream(record, stream, (in.First() + 2), SizeT{1});
+    status = Base64::DecodeStream(record, stream, (in.First() + 3), SizeT{1});
+
+    test.IsTrue(status == Base64::DecodeStatus::Complete, __LINE__);
+    test.IsEqual(stream, out, __LINE__);
+    stream.Clear();
+    ///////////////////////////////////////////////
+    status = Base64::DecodeStream(record, stream, in.First(), SizeT{1});
+    status = Base64::DecodeStream(record, stream, (in.First() + 1), SizeT{1});
+    status = Base64::DecodeStream(record, stream, (in.First() + 2), SizeT{2});
+
+    test.IsTrue(status == Base64::DecodeStatus::Complete, __LINE__);
+    test.IsEqual(stream, out, __LINE__);
+    stream.Clear();
+    ///////////////////////////////////////////////
+    in  = "YQ==";
+    out = "a";
+
+    status = Base64::DecodeStream(record, stream, in.First(), SizeT{3});
+
+    test.IsTrue(status == Base64::DecodeStatus::Partial, __LINE__);
+    test.IsTrue(record.Output[3] == SizeT8{2}, __LINE__);
+
+    status = Base64::DecodeStream(record, stream, (in.First() + 3), SizeT{1});
+
+    test.IsTrue(status == Base64::DecodeStatus::Complete, __LINE__);
+    test.IsTrue(record.Output[3] == SizeT8{0}, __LINE__);
+    test.IsEqual(stream, out, __LINE__);
+
+    stream.Clear();
+    ///////////////////////////////////////////////
 
     in  = "V29vYg==";
     out = "Woob";

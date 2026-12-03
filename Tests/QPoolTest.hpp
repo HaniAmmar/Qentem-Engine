@@ -31,11 +31,14 @@ namespace Qentem {
 namespace Test {
 
 static void TestQPool1(QTest &test) {
-    Array<SizeT32 *>     items{32}; // Keep track of retrieved items
-    QPool<SizeT32, 8U>   numbers1;  // 8-byte aligned pool
-    QPool<SizeT32, 128U> numbers2;  // 128-byte aligned pool
+    Array<SizeT32 *>     items{32};  // Keep track of retrieved items
+    QPool<SizeT32, 8U>   numbers1{}; // 8-byte aligned pool
+    QPool<SizeT32, 128U> numbers2{}; // 128-byte aligned pool
+    QPool<SizeT64>       numbers3{16};
     SizeT32             *num{nullptr};
 
+    test.IsEqual(numbers3.ConstructedCount(), 0U, __LINE__);
+    test.IsEqual(numbers3.InUseCount(), 0U, __LINE__);
     // Initially, the pool has no constructed objects and nothing in use
     test.IsEqual(numbers1.ConstructedCount(), 0U, __LINE__);
     test.IsEqual(numbers1.InUseCount(), 0U, __LINE__);

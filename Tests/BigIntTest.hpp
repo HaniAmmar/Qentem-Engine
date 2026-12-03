@@ -143,6 +143,15 @@ static void TestBigInt2(QTest &test) {
     BigInt_8_64 b_int_3{SizeT16{65534U}};
     BigInt_8_64 b_int_4{SizeT8{205U}};
 
+    {
+        BigInt<SizeT8, 32U> tmp{3151912412U};
+        tmp.CopyRange(b_int_1, 0, 2);
+        test.IsEqual(tmp.Storage()[0], SizeT8{248}, __LINE__);
+        test.IsEqual(tmp.Storage()[1], SizeT8{249}, __LINE__);
+        test.IsEqual(tmp.Storage()[2], SizeT8{0}, __LINE__);
+        test.IsEqual(tmp.Storage()[3], SizeT8{0}, __LINE__);
+    }
+
     const SizeT8 *s_64 = b_int_1.Storage();
     test.IsEqual(b_int_1.Index(), 7U, __LINE__);
     test.IsEqual(s_64[7], SizeT8{255U}, __LINE__);
@@ -1590,6 +1599,60 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "11423", __LINE__);
 
+    b_int   = 1251976297U;
+    divisor = 16664U;
+
+    b_int.Divide(remainder, divisor);
+
+    BigIntToStream(stream, b_int);
+    test.IsEqual(stream, "75130", __LINE__);
+
+    BigIntToStream(stream, remainder);
+    test.IsEqual(stream, "9977", __LINE__);
+
+    b_int   = 66048U;
+    divisor = 257U;
+
+    b_int.Divide(remainder, divisor);
+
+    BigIntToStream(stream, b_int);
+    test.IsEqual(stream, "256", __LINE__);
+
+    BigIntToStream(stream, remainder);
+    test.IsEqual(stream, "256", __LINE__);
+
+    b_int   = 256U;
+    divisor = 3U;
+
+    b_int.Divide(remainder, divisor);
+
+    test.IsEqual(SizeT32{b_int}, SizeT32{85U}, __LINE__);
+    test.IsEqual(SizeT32{remainder}, SizeT32{1U}, __LINE__);
+
+    b_int   = 255U;
+    divisor = 3U;
+
+    b_int.Divide(remainder, divisor);
+
+    test.IsEqual(SizeT32{b_int}, SizeT32{85U}, __LINE__);
+    test.IsEqual(SizeT32{remainder}, SizeT32{0U}, __LINE__);
+
+    b_int   = 255U;
+    divisor = 2U;
+
+    b_int.Divide(remainder, divisor);
+
+    test.IsEqual(SizeT32{b_int}, SizeT32{127U}, __LINE__);
+    test.IsEqual(SizeT32{remainder}, SizeT32{1U}, __LINE__);
+
+    b_int   = 256U;
+    divisor = 200U;
+
+    b_int.Divide(remainder, divisor);
+
+    test.IsEqual(SizeT32{b_int}, SizeT32{1U}, __LINE__);
+    test.IsEqual(SizeT32{remainder}, SizeT32{56U}, __LINE__);
+
     b_int   = 4293967295;
     divisor = 4293967295;
 
@@ -2086,6 +2149,16 @@ static void TestBigInt12(QTest &test, StringStream<char> &stream) {
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "1522544457124615086448315513449856110", __LINE__);
+
+    modulus = 333U;
+
+    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+
+    value = 16777217U;
+    value.ReduceBarrett(modulus, mu);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "11", __LINE__);
 }
 
 static void TestBigInt13(QTest &test, StringStream<char> &stream) {
@@ -2598,6 +2671,7 @@ static void TestBigInt15(QTest &test, StringStream<char> &stream) {
         BigIntToStream(stream, tmp);
         test.IsEqual(stream, "281474976710656", __LINE__);
     }
+
     // SizeT32 a_number{65535};
     // SizeT32 b_number{65535};
 

@@ -174,6 +174,7 @@ static void TestDeque2(QTest &test) {
     test.IsEqual(numbers1.Last(), &item, __LINE__);
 
     test.IsEqual(*(numbers1.Get(0)), SizeT{10}, __LINE__);
+    test.IsNull(numbers1.Get(1000), __LINE__);
 
     auto &item2 = numbers1.Insert(20);
 

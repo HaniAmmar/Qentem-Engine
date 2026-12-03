@@ -53,9 +53,22 @@ static void TestReserver1(QTest &test) {
     test.IsTrue(r.IsEmpty(), __LINE__);
     test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
 
+    var1 = r.Reserve<char>(page_size);
+    var2 = r.Reserve<char>(page_size);
+    var3 = r.Reserve<char>(page_size);
+    var4 = r.Reserve<char>(page_size);
+    r.Release(var3, page_size);
+    r.Release(var1, page_size);
+    r.Release(var2, page_size);
+    r.Release(var4, page_size);
+
+    test.IsTrue(r.IsEmpty(), __LINE__);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
     var1       = r.Reserve<char>(size);
     ptr_number = reinterpret_cast<SystemLong>(var1);
     test.IsEqual((ptr_number & (size - 1U)), SystemLong{0}, __LINE__);
+    test.IsFalse(r.IsEmpty(), __LINE__);
     r.Release(var1, size);
 
     var1       = r.Reserve<char>(size + 15);
@@ -316,10 +329,14 @@ static void TestReserver3(QTest &test) {
 
 static void TestReserverShrink(QTest &test) {
     // Initialize Reserver with 4 KiB block size and 16-byte alignment.
-    ReserverCore<16, (4 * 1024)> r{};
+    constexpr SizeT32              block_size = (4 * 1024);
+    ReserverCore<16, (block_size)> r{};
 
     char *var1;
     char *var2;
+    char *var3;
+    char *var4;
+    char *var5;
 
     // Allocate 48 bytes and shrink it to 16 bytes.
     var1 = static_cast<char *>(r.Reserve<char>(48));
@@ -341,6 +358,8 @@ static void TestReserverShrink(QTest &test) {
     SystemLong max  = r.GetActiveBlocks()->UsableSize();
     SystemLong half = max / 2;
     var1            = static_cast<char *>(r.Reserve<char>(max));
+
+    test.IsFalse(r.IsEmpty(), __LINE__);
 
     test.IsNull(r.GetActiveBlocks(), __LINE__);
     test.IsEqual(static_cast<void *>(var1), r.GetExhaustedBlocks()->Data(), __LINE__);
@@ -366,20 +385,73 @@ static void TestReserverShrink(QTest &test) {
 
     test.IsTrue(r.IsEmpty(), __LINE__);
     test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+    var1 = static_cast<char *>(r.Reserve<char>((block_size / 2) - 48));
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+    var2 = static_cast<char *>(r.Reserve<char>(16));
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+    var3 = static_cast<char *>(r.Reserve<char>((block_size / 2) - 16));
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+    var4 = static_cast<char *>(r.Reserve<char>(16));
+
+    r.Release(var2, 16);
+    r.Release(var4, 16);
+
+    var4 = static_cast<char *>(r.Reserve<char>(32));
+    test.IsEqual(r.TotalBlocks(), SizeT{2}, __LINE__);
+    r.Release(var4, 32);
+
+    r.Release(var1, (block_size / 2) - 48);
+    r.Release(var3, (block_size / 2) - 16);
+
+    test.IsTrue(r.IsEmpty(), __LINE__);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+    r.Reset();
+
+    var1 = static_cast<char *>(r.Reserve<char>((block_size / 4) - 32));
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+    var2 = static_cast<char *>(r.Reserve<char>((block_size / 4) - 48));
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+    var5 = static_cast<char *>(r.Reserve<char>(16));
+    var3 = static_cast<char *>(r.Reserve<char>((block_size / 4) - 32));
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+    r.Release(var5, 16);
+    var4 = static_cast<char *>(r.Reserve<char>((block_size / 4) + 64));
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+    r.Release(var1, (block_size / 4) - 32);
+    var1 = static_cast<char *>(r.Reserve<char>((block_size / 4) - 16));
+    test.IsEqual(r.TotalBlocks(), SizeT{2}, __LINE__);
+    r.Release(var1, (block_size / 4) - 16);
+    r.Release(var2, (block_size / 4) - 48);
+    r.Release(var3, (block_size / 4) - 32);
+    r.Release(var4, (block_size / 4) + 64);
+
+    test.IsFalse(r.TryExpand(var4, (block_size / 4) + 64, (block_size / 4) + 128), __LINE__);
+
+    test.IsTrue(r.IsEmpty(), __LINE__);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
 }
 
 static void TestReserverExpand(QTest &test) {
-    ReserverCore<16, (8 * 1024)> r{};
+    constexpr SizeT32            block_size = (8 * 1024);
+    ReserverCore<16, block_size> r{};
 
     constexpr SystemLong full_bit_region = sizeof(void *) * 8 * 16;
+    constexpr SystemLong total_regions   = block_size / full_bit_region;
 
-    char *var1;
-    char *var2;
-    char *var3;
-    char *var4;
+    char *var1 = nullptr;
+    char *var2 = nullptr;
+    char *var3 = nullptr;
+    char *var4 = nullptr;
+
+    test.IsFalse(r.Shrink(var1, 64, 16), __LINE__);
+    test.IsFalse(r.TryExpand(var1, 16, 64), __LINE__);
 
     var1 = static_cast<char *>(r.Reserve<char>(16));
     test.IsTrue(r.TryExpand(var1, 16, 32), __LINE__);
+    test.IsTrue(r.TryExpand(var1, 32, 32), __LINE__);
     r.Release(var1, 32);
     test.IsTrue(r.IsEmpty(), __LINE__);
 
@@ -394,12 +466,28 @@ static void TestReserverExpand(QTest &test) {
     r.Release(var1, full_bit_region * 2);
     test.IsTrue(r.IsEmpty(), __LINE__);
 
+    var1 = static_cast<char *>(r.Reserve<char>(full_bit_region - 16));
+    test.IsTrue(r.TryExpand(var1, (full_bit_region - 16), full_bit_region), __LINE__);
+    test.IsFalse(r.TryExpand(var1, full_bit_region, (full_bit_region * 50)), __LINE__);
+    r.Release(var1, full_bit_region);
+    test.IsTrue(r.IsEmpty(), __LINE__);
+
+    var1 = static_cast<char *>(r.Reserve<char>((full_bit_region * (total_regions - 1)) - 64));
+    var2 = static_cast<char *>(r.Reserve<char>(full_bit_region));
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+    r.Release(var1, (full_bit_region * (total_regions - 1)) - 64);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+    test.IsFalse(r.TryExpand(var2, (full_bit_region), full_bit_region * 2), __LINE__);
+    r.Release(var2, (full_bit_region));
+    test.IsTrue(r.IsEmpty(), __LINE__);
+
     var1 = static_cast<char *>(r.Reserve<char>(64));
     var2 = static_cast<char *>(r.Reserve<char>(64));
     var3 = static_cast<char *>(r.Reserve<char>(2 * 1024));
     var4 = static_cast<char *>(r.Reserve<char>(2 * 1024));
     r.Release(var4, 2 * 1024);
 
+    test.IsFalse(r.Shrink(var1, 64, 64), __LINE__);
     test.IsTrue(r.Shrink(var1, 64, 16), __LINE__);
     test.IsFalse(r.TryExpand(var1, 16, 128), __LINE__);
     test.IsTrue(r.TryExpand(var1, 16, 64), __LINE__);
@@ -433,6 +521,92 @@ static void TestReserverExpand(QTest &test) {
 
     test.IsTrue(r.IsEmpty(), __LINE__);
     test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+    r.Reset();
+
+    var1 = static_cast<char *>(r.Reserve<char>(block_size - 8));
+    var2 = static_cast<char *>(r.Reserve<char>(block_size - 128));
+    var3 = static_cast<char *>(r.Reserve<char>(64));
+
+    r.Release(var1, block_size - 8);
+    r.Release(var2, block_size - 128);
+    r.Release(var3, 64);
+
+    test.IsTrue(r.IsEmpty(), __LINE__);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+    r.Reset();
+
+    var1 = static_cast<char *>(r.Reserve<char>(block_size - 512));
+    var2 = static_cast<char *>(r.Reserve<char>(504));
+    var3 = static_cast<char *>(r.Reserve<char>(block_size - 128));
+    var4 = static_cast<char *>(r.Reserve<char>(64));
+
+    r.Release(var1, block_size - 512);
+    r.Release(var2, 504);
+    r.Release(var3, block_size - 128);
+    r.Release(var4, 64);
+
+    test.IsTrue(r.IsEmpty(), __LINE__);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+    var1 = r.Reserve<char>(512);
+    var2 = r.Reserve<char>(512);
+    var3 = r.Reserve<char>(1024 * 2);
+    var4 = r.Reserve<char>(1024 * 2);
+    r.Release(var3, 1024 * 2);
+    r.Release(var1, 512);
+    r.Release(var2, 512);
+    r.Release(var4, 1024 * 2);
+
+    test.IsTrue(r.IsEmpty(), __LINE__);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+    r.Reset();
+
+    var1 = static_cast<char *>(r.Reserve<char>(block_size - 512));
+    var2 = static_cast<char *>(r.Reserve<char>(252));
+    var3 = static_cast<char *>(r.Reserve<char>(block_size - 128));
+
+    r.Release(var2, 252);
+    var4 = static_cast<char *>(r.Reserve<char>(252));
+    r.Release(var1, block_size - 512);
+    r.Release(var3, block_size - 128);
+    r.Release(var4, 252);
+
+    test.IsTrue(r.IsEmpty(), __LINE__);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+    var1 = r.Reserve<char>(512);
+    var2 = r.Reserve<char>(512);
+    var3 = r.Reserve<char>(1024 * 2);
+    var4 = r.Reserve<char>(1024 * 2);
+    r.Release(var3, 1024 * 2);
+    r.Release(var1, 512);
+    r.Release(var2, 512);
+    r.Release(var4, 1024 * 2);
+
+    test.IsTrue(r.IsEmpty(), __LINE__);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+#if !defined(QENTEM_DEBUG) || defined(_WIN32)
+    int x = 10;
+    test.IsFalse(r.Shrink(&x, 32, 16), __LINE__);
+    test.IsFalse(r.TryExpand(&x, 16, 32), __LINE__);
+    r.Release(&x, 1024 * 2);
+#endif
+
+    test.IsTrue(r.IsEmpty(), __LINE__);
+    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+
+    var1 = static_cast<char *>(r.Reserve<char>(block_size));
+    var2 = static_cast<char *>(r.Reserve<char>(block_size));
+
+    test.IsTrue(r.Shrink(var2, block_size, block_size / 2), __LINE__);
+    test.IsTrue(r.Shrink(var1, block_size, block_size / 2), __LINE__);
+
+    r.Release(var1, block_size / 2);
+    r.Release(var2, block_size / 2);
 }
 
 static int RunReserverTests() {
