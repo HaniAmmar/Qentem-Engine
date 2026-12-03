@@ -206,19 +206,38 @@ struct HashTable {
 
             setSize(src.Size());
 
-            do {
-                new_item->Construct(*src_item);
-                new_item->Position = src_item->Position;
-                new_item->Next     = src_item->Next;
-                ++new_item;
-                ++src_item;
-            } while (src_item < src_end);
+            if (Capacity() == src.Capacity()) {
+                do {
+                    new_item->Construct(*src_item);
+                    new_item->Position = src_item->Position;
+                    new_item->Next     = src_item->Next;
+                    ++new_item;
+                    ++src_item;
+                } while (src_item < src_end);
 
-            while (new_item < new_end) {
-                new_item->Position = src_item->Position;
-                new_item->Next     = src_item->Next;
-                ++new_item;
-                ++src_item;
+                while (new_item < new_end) {
+                    new_item->Position = src_item->Position;
+                    new_item->Next     = src_item->Next;
+                    ++new_item;
+                    ++src_item;
+                }
+            } else {
+                do {
+                    new_item->Construct(*src_item);
+                    new_item->Position = Capacity();
+                    new_item->Next     = Capacity();
+                    ++new_item;
+                    ++src_item;
+                } while (src_item < src_end);
+
+                while (new_item < new_end) {
+                    new_item->Position = Capacity();
+                    new_item->Next     = Capacity();
+                    ++new_item;
+                    ++src_item;
+                }
+
+                generateHash();
             }
         }
     }
