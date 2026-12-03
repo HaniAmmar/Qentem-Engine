@@ -330,11 +330,11 @@ struct Digit {
      * @note Does not append a null terminator.
      * @note A zero-length input produces no output.
      */
-    template <bool Lowercase = false>
-    static void ToHex(char *buffer, const SizeT8 *byte, SizeT length) {
+    template <bool Lowercase = false, typename Number_T = SizeT>
+    static void ToHex(char *buffer, const SizeT8 *byte, Number_T length) {
         static constexpr const char *table = (Lowercase ? DigitUtils::HexTableL : DigitUtils::HexTableU);
 
-        while (length != 0) {
+        while (length > 0) {
             SizeT8 c = *byte;
 
             *buffer = table[static_cast<SizeT32>(c >> 4U)];

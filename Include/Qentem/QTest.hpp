@@ -131,13 +131,15 @@ struct QTest {
     }
 
     template <typename Number_T, typename LineNumber_T>
-    QENTEM_NOINLINE void IsEqualBytes(const void *left, const void *right, Number_T Length, LineNumber_T line) {
+    QENTEM_NOINLINE void IsEqualBytes(const void *left, const void *right, Number_T length, LineNumber_T line) {
         if (!error_ || continue_on_error_) {
-            StringView<SizeT8> left_str  = StringView<SizeT8>{static_cast<const SizeT8 *>(left), Length};
-            StringView<SizeT8> right_str = StringView<SizeT8>{static_cast<const SizeT8 *>(right), Length};
+            const SizeT len = static_cast<SizeT>(length);
+
+            StringView<SizeT8> left_str  = StringView<SizeT8>{static_cast<const SizeT8 *>(left), len};
+            StringView<SizeT8> right_str = StringView<SizeT8>{static_cast<const SizeT8 *>(right), len};
 
             if (left_str != right_str) {
-                SizeT length_hex = (Length * SizeT{2U});
+                SizeT length_hex = (len * SizeT{2U});
 
                 char *buffer_1 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
                 char *buffer_2 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
@@ -145,8 +147,8 @@ struct QTest {
                 MemoryUtils::SetToZeroByType(buffer_1, length_hex);
                 MemoryUtils::SetToZeroByType(buffer_2, length_hex);
 
-                Digit::ToHex(buffer_1, left_str.First(), Length);
-                Digit::ToHex(buffer_2, right_str.First(), Length);
+                Digit::ToHex(buffer_1, left_str.First(), len);
+                Digit::ToHex(buffer_2, right_str.First(), len);
 
                 error_ = true;
                 QTest::PrintErrorMessage(true, StringView<char>{buffer_1, length_hex},
@@ -159,13 +161,15 @@ struct QTest {
     }
 
     template <typename Number_T, typename LineNumber_T>
-    QENTEM_NOINLINE void IsNotEqualBytes(const void *left, const void *right, Number_T Length, LineNumber_T line) {
+    QENTEM_NOINLINE void IsNotEqualBytes(const void *left, const void *right, Number_T length, LineNumber_T line) {
         if (!error_ || continue_on_error_) {
-            StringView<SizeT8> left_str  = StringView<SizeT8>{static_cast<const SizeT8 *>(left), Length};
-            StringView<SizeT8> right_str = StringView<SizeT8>{static_cast<const SizeT8 *>(right), Length};
+            const SizeT len = static_cast<SizeT>(length);
+
+            StringView<SizeT8> left_str  = StringView<SizeT8>{static_cast<const SizeT8 *>(left), len};
+            StringView<SizeT8> right_str = StringView<SizeT8>{static_cast<const SizeT8 *>(right), len};
 
             if (left_str == right_str) {
-                SizeT length_hex = (Length * SizeT{2U});
+                SizeT length_hex = (len * SizeT{2U});
 
                 char *buffer_1 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
                 char *buffer_2 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
@@ -173,11 +177,11 @@ struct QTest {
                 MemoryUtils::SetToZeroByType(buffer_1, length_hex);
                 MemoryUtils::SetToZeroByType(buffer_2, length_hex);
 
-                Digit::ToHex(buffer_1, left_str.First(), Length);
-                Digit::ToHex(buffer_2, right_str.First(), Length);
+                Digit::ToHex(buffer_1, left_str.First(), len);
+                Digit::ToHex(buffer_2, right_str.First(), len);
 
                 error_ = true;
-                QTest::PrintErrorMessage(false, StringView<char>{buffer_1, length_hex},
+                QTest::PrintErrorMessage(true, StringView<char>{buffer_1, length_hex},
                                          StringView<char>{buffer_2, length_hex}, line);
 
                 Reserver::Release(buffer_1, static_cast<SystemLong>(length_hex));
