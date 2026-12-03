@@ -1344,31 +1344,32 @@ struct BigInt {
                 if (IsGreaterOrEqual(residual, product)) {
                     residual.SubtractBigInt(product);
 
-                    if (IsLess(residual, divisor)) {
-                        if (!undershot && residual.IsNotZero()) {
-                            *this -= Number_T{1};
-                        }
-
-                        break;
+                    // if (IsLess(residual, divisor)) {
+                    if (!undershot && residual.IsNotZero()) {
+                        *this -= Number_T{1};
                     }
 
-                    estimate.Copy(residual);
-                    undershot = true;
-                } else {
-                    product.SubtractBigInt(residual);
+                    break;
+                    // }
 
-                    if (IsLess(product, divisor)) {
-                        if (undershot) {
-                            *this -= Number_T{1};
-                        }
-
-                        break;
-                    }
-
-                    estimate.Copy(product);
-                    residual.Copy(product);
-                    undershot = !undershot;
+                    // estimate.Copy(residual);
+                    // undershot = true;
                 }
+                // else {
+                product.SubtractBigInt(residual);
+
+                if (IsLess(product, divisor)) {
+                    if (undershot) {
+                        *this -= Number_T{1};
+                    }
+
+                    break;
+                }
+
+                estimate.Copy(product);
+                residual.Copy(product);
+                undershot = !undershot;
+                //  }
             }
 
             remainder.Copy(dividend);
@@ -1526,12 +1527,8 @@ struct BigInt {
                 Copy(b_k);
             }
 
-            if (IsGreaterOrEqual(*this, modulus)) {
+            while (IsGreaterOrEqual(*this, modulus)) {
                 SubtractBigInt(modulus);
-
-                if (IsGreaterOrEqual(*this, modulus)) {
-                    SubtractBigInt(modulus);
-                }
             }
         } else if (IsEqual(*this, modulus)) {
             *this = Number_T{0};
@@ -1898,10 +1895,12 @@ struct BigInt {
                 } else if (IsNotEqual(x0.Value, product)) {
                     x1.Value.Copy(x0.Value);
                     x1.Value.SubtractBigInt(product);
-                } else {
-                    x1.Value.Clear();
-                    x1.Negative = false;
                 }
+                // else {
+                //     // Unreachable
+                //     x1.Value.Clear();
+                //     x1.Negative = false;
+                // }
 
                 x0.Value.Copy(tmp.Value);
                 x0.Negative = tmp.Negative;
@@ -2075,10 +2074,12 @@ struct BigInt {
             } else if (IsNotEqual(s0.Value, product)) {
                 s1.Value.Copy(s0.Value);
                 s1.Value.SubtractBigInt(product);
-            } else {
-                s1.Value.Clear();
-                s1.Negative = false;
             }
+            // else {
+            //     // Unreachable
+            //     s1.Value.Clear();
+            //     s1.Negative = false;
+            // }
 
             s0.Value.Copy(tmp.Value);
             s0.Negative = tmp.Negative;

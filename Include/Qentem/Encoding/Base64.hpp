@@ -1298,13 +1298,6 @@ struct Base64 {
 
                                 return DecodeStatus::Partial;
                             }
-
-                            if (record.Output[3] == SizeT8{2}) {
-                                stream.Write(reinterpret_cast<const Char_T *>(&(record.Output[0])), record.Index);
-                                record.Reset();
-
-                                return DecodeStatus::Complete;
-                            }
                         }
                     }
 

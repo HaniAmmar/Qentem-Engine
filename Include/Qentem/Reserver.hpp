@@ -814,10 +814,10 @@ struct ReserverCore {
 
 #if defined(QENTEM_DEBUG) && !defined(_WIN32)
         __builtin_trap(); // Pointer released from a different thread than the allocating thread.
-#endif
-
+#else
         // Unknown origin - pointer does not belong to any known region.
         return false;
+#endif
     }
 
     /**
@@ -900,10 +900,10 @@ struct ReserverCore {
 
 #if defined(QENTEM_DEBUG) && !defined(_WIN32)
         __builtin_trap(); // Pointer released from a different thread than the allocating thread.
-#endif
-
+#else
         // Unknown origin - pointer does not belong to any known region.
         return false;
+#endif
     }
 
     /**
