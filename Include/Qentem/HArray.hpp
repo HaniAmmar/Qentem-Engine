@@ -28,8 +28,8 @@ namespace Qentem {
 // HArray memory backend that forwards allocation operations to Reserver.
 struct HArrayReserverBackend {
     template <typename HItem_T, typename Number_T>
-    QENTEM_INLINE static HItem_T *Reserve(Number_T &capacity) {
-        return Reserver::Reserve<HItem_T>(static_cast<SystemLong>(capacity));
+    QENTEM_INLINE static void Reserve(HItem_T *&storage, Number_T &capacity) {
+        storage = Reserver::Reserve<HItem_T>(static_cast<SystemLong>(capacity));
     }
 
     template <typename HItem_T, typename Number_T>
@@ -46,6 +46,11 @@ struct HArrayReserverBackend {
     QENTEM_INLINE static bool TryExpand(HItem_T *storage, Number_T from_size, Number_T to_size) noexcept {
         return Reserver::TryExpand(storage, static_cast<SystemLong>(from_size), static_cast<SystemLong>(to_size));
     }
+
+    template <typename Type_T>
+    struct Data {
+        Type_T *storage_{nullptr};
+    };
 };
 
 /**

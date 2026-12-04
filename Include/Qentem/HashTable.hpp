@@ -177,8 +177,8 @@ struct HashTable {
      *
      * @param src HashTable to move from.
      */
-    QENTEM_INLINE HashTable(HashTable &&src) noexcept
-        : storage_{src.storage_}, capacity_{src.capacity_}, size_{src.size_} {
+    QENTEM_INLINE HashTable(HashTable &&src) noexcept : capacity_{src.capacity_}, size_{src.size_} {
+        setStorage(src.data_.storage_);
         src.clearStorage();
         src.setCapacity(0);
         src.setSize(0);
@@ -198,7 +198,7 @@ struct HashTable {
             const HItem_T *src_end  = (src_item + src.Size());
 
             NumberT capacity = MemoryUtils::AlignToPow2(src.Size());
-            setStorage(reserveOnly(capacity));
+            MemoryProvider_T::template Reserve<HItem_T>(data_.storage_, capacity);
             setCapacity(capacity); // Record new capacity
 
             HItem_T       *new_item = Storage();
@@ -923,7 +923,7 @@ struct HashTable {
      * @return Pointer to the start of item storage.
      */
     QENTEM_INLINE HItem_T *Storage() noexcept {
-        return storage_;
+        return data_.storage_;
     }
 
     /**
@@ -935,7 +935,7 @@ struct HashTable {
      * @return Const pointer to the start of item storage.
      */
     QENTEM_INLINE const HItem_T *Storage() const noexcept {
-        return storage_;
+        return data_.storage_;
     }
 
     /**
@@ -1057,7 +1057,7 @@ struct HashTable {
      * @param ptr Pointer to the start of the hash table segment.
      */
     QENTEM_INLINE void setStorage(HItem_T *storage) noexcept {
-        storage_ = storage;
+        data_.storage_ = storage;
     }
 
     /**
@@ -1066,7 +1066,7 @@ struct HashTable {
      * Sets the internal pointer to nullptr, signaling the storage is invalid or released.
      */
     QENTEM_INLINE void clearStorage() noexcept {
-        storage_ = nullptr;
+        data_.storage_ = nullptr;
     }
 
     /**
@@ -1538,8 +1538,8 @@ struct HashTable {
      * @param capacity Number of items to reserve space for.
      */
     QENTEM_INLINE void reserve(NumberT capacity) {
-        setStorage(reserveOnly(capacity)); // reserves raw memory and updates capacity_
-        setCapacity(capacity);             // Record new capacity
+        MemoryProvider_T::template Reserve<HItem_T>(data_.storage_, capacity);
+        setCapacity(capacity); // Record new capacity
         resetLinks(Storage(), (Storage() + Capacity()), Capacity());
     }
 
@@ -1587,10 +1587,6 @@ struct HashTable {
         generateHash(); // Rebuild hash table from migrated entriesshrink
     }
 
-    QENTEM_INLINE static HItem_T *reserveOnly(NumberT &capacity) {
-        return MemoryProvider_T::template Reserve<HItem_T>(capacity); // Set hash table pointer
-    }
-
     QENTEM_INLINE static void release(HItem_T *storage, NumberT capacity) {
         MemoryProvider_T::Release(storage, capacity);
     }
@@ -1603,9 +1599,10 @@ struct HashTable {
         return MemoryProvider_T::TryExpand(storage, from_size, to_size);
     }
 
-    HItem_T *storage_{nullptr};
-    NumberT  capacity_{0};
-    NumberT  size_{0};
+    typename MemoryProvider_T::template Data<HItem_T> data_{};
+
+    NumberT capacity_{0};
+    NumberT size_{0};
 };
 
 } // namespace Qentem

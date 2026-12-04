@@ -234,19 +234,10 @@ struct StringHashTable : public HashTable<StringKey_T, Number_T, StringKeyUtils_
     using BaseT::Sort;
     using BaseT::Storage;
 
-    using BaseT::clearStorage;
     using BaseT::expand;
     using BaseT::find;
-    using BaseT::generateHash;
-    using BaseT::getBase;
-    using BaseT::hashAndFind;
     using BaseT::insert;
     using BaseT::remove;
-    using BaseT::reserve;
-    using BaseT::reserveOnly;
-    using BaseT::setCapacity;
-    using BaseT::setSize;
-    using BaseT::setStorage;
     using BaseT::tryInsert;
 
     QENTEM_INLINE StringHashTable() noexcept = default;
