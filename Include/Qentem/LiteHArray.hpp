@@ -43,7 +43,7 @@ namespace Qentem {
  */
 struct LiteHArrayReserverBackend {
     template <typename Type_T, typename Number_T>
-    QENTEM_INLINE static void Reserve(Type_T *&storage, Number_T &capacity) {
+    QENTEM_INLINE static void Reserve(Type_T *&storage, Number_T &capacity) noexcept {
         Number_T capacity_bytes = (capacity * sizeof(Type_T));
 
 #ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
@@ -60,7 +60,7 @@ struct LiteHArrayReserverBackend {
     }
 
     template <typename Type_T, typename Number_T>
-    QENTEM_INLINE static void Release(Type_T *storage, Number_T capacity) {
+    QENTEM_INLINE static void Release(Type_T *storage, Number_T capacity) noexcept {
         if (storage != nullptr) {
             const Number_T size_bytes = SystemMemory::AlignToPageSize<Number_T>(capacity * sizeof(Type_T));
 

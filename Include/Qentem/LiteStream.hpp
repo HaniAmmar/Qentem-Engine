@@ -31,7 +31,7 @@ namespace Qentem {
 // Page-backed memory provider for StringStreamBase.
 struct StringStreamPageBackend {
     template <typename Char_T>
-    QENTEM_INLINE static Char_T *Reserve(SizeT &capacity) {
+    QENTEM_INLINE static Char_T *Reserve(SizeT &capacity) noexcept {
         SizeT capacity_bytes = (capacity * sizeof(Char_T));
 
 #ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
@@ -48,7 +48,7 @@ struct StringStreamPageBackend {
     }
 
     template <typename Char_T>
-    QENTEM_INLINE static void Release(Char_T *storage, SizeT capacity) {
+    QENTEM_INLINE static void Release(Char_T *storage, SizeT capacity) noexcept {
         if (storage != nullptr) {
             const SizeT size_bytes = SystemMemory::AlignToPageSize<SizeT>(capacity * sizeof(Char_T));
 
@@ -103,10 +103,7 @@ struct StringStreamPageBackend {
     }
 };
 
-struct LiteStream : public StringStreamBase<char, StringStreamPageBackend> {
-    using BaseT = StringStreamBase<char, StringStreamPageBackend>;
-    using BaseT::BaseT;
-};
+using LiteStream = StringStreamBase<char, StringStreamPageBackend>;
 
 } // namespace Qentem
 

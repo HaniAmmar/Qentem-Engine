@@ -143,7 +143,7 @@ namespace Qentem {
 template <SizeT32 Capacity_T>
 struct FixedHashTableBackend {
     static_assert((Capacity_T > 0), "Capacity must be greater than zero.");
-    static_assert(Capacity_T == MemoryUtils::AlignToPow2(Capacity_T), "Capacity must be a power of two.");
+    static_assert((Capacity_T > 0) && ((Capacity_T & (Capacity_T - 1)) == 0), "Capacity_T must be power-of-two");
 
     /**
      * @brief Validates a storage reservation request.

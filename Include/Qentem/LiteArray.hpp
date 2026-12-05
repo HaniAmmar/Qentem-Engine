@@ -27,7 +27,7 @@ namespace Qentem {
 // Array memory backend that forwards allocation operations to SystemMemory.
 struct ArrayPageBackend {
     template <typename Type_T>
-    QENTEM_INLINE static Type_T *Reserve(SizeT &capacity) {
+    QENTEM_INLINE static Type_T *Reserve(SizeT &capacity) noexcept {
         SizeT capacity_bytes = (capacity * sizeof(Type_T));
 
 #ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
@@ -44,7 +44,7 @@ struct ArrayPageBackend {
     }
 
     template <typename Type_T>
-    QENTEM_INLINE static void Release(Type_T *storage, SizeT capacity) {
+    QENTEM_INLINE static void Release(Type_T *storage, SizeT capacity) noexcept {
         if (storage != nullptr) {
             const SizeT size_bytes = SystemMemory::AlignToPageSize<SizeT>(capacity * sizeof(Type_T));
 
@@ -100,10 +100,7 @@ struct ArrayPageBackend {
 };
 
 template <typename Type_T, SizeT Expansion_Multiplier_T = 2U, typename MemoryProvider_T = ArrayPageBackend>
-struct LiteArray : public ArrayBase<Type_T, Expansion_Multiplier_T, MemoryProvider_T> {
-    using BaseT = ArrayBase<Type_T, Expansion_Multiplier_T, MemoryProvider_T>;
-    using BaseT::BaseT;
-};
+using LiteArray = ArrayBase<Type_T, Expansion_Multiplier_T, MemoryProvider_T>;
 
 } // namespace Qentem
 

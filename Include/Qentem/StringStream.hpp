@@ -30,13 +30,13 @@ namespace Qentem {
 // Reserver-backed memory provider for StringStreamBase.
 struct StringStreamReserverBackend {
     template <typename Char_T>
-    QENTEM_INLINE static Char_T *Reserve(SizeT &capacity) {
+    QENTEM_INLINE static Char_T *Reserve(SizeT &capacity) noexcept {
         capacity = static_cast<SizeT>(Reserver::RoundUpBytes<Char_T>(SystemLong(capacity)) / sizeof(Char_T));
         return Reserver::Reserve<Char_T>(static_cast<SystemLong>(capacity));
     }
 
     template <typename Char_T>
-    QENTEM_INLINE static void Release(Char_T *storage, SizeT capacity) {
+    QENTEM_INLINE static void Release(Char_T *storage, SizeT capacity) noexcept {
         Reserver::Release(storage, static_cast<SystemLong>(capacity));
     }
 
@@ -73,17 +73,17 @@ struct StringStream : public StringStreamBase<Char_T, MemoryProvider_T> {
     using BaseT::operator==;
     using BaseT::operator<<;
 
-    StringStream &operator=(const String<Char_T> &string) {
+    StringStream &operator=(const String<Char_T> &string) noexcept {
         Clear();
         Write(string.First(), string.Length());
         return *this;
     }
 
-    QENTEM_INLINE void operator+=(const String<Char_T> &string) {
+    QENTEM_INLINE void operator+=(const String<Char_T> &string) noexcept {
         Write(string.First(), string.Length());
     }
 
-    QENTEM_INLINE StringStream &operator<<(const String<Char_T> &string) {
+    QENTEM_INLINE StringStream &operator<<(const String<Char_T> &string) noexcept {
         Write(string.First(), string.Length());
         return *this;
     }

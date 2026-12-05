@@ -56,7 +56,7 @@ struct VariableTag {
             Info.Hash   = src.Info.Hash;
         }
 
-        if (src.Count > 1) {
+        if (src.Count > SizeT8{1}) {
             List = Reserver::Reserve<VariableInfo>(static_cast<SystemLong>(src.Count));
 
             SizeT index = 0;
@@ -70,14 +70,14 @@ struct VariableTag {
     }
 
     ~VariableTag() {
-        if (Count > 1) {
+        if (Count > SizeT8{1}) {
             Reserver::Release(List, static_cast<SystemLong>(Count));
         }
     }
 
     VariableTag &operator=(VariableTag &&src) noexcept {
         if (this != &src) {
-            if (Count > 1) {
+            if (Count > SizeT8{1}) {
                 Reserver::Release(List, static_cast<SystemLong>(Count));
             }
 
@@ -102,7 +102,7 @@ struct VariableTag {
 
     VariableTag &operator=(const VariableTag &src) {
         if (this != &src) {
-            if (Count > 1) {
+            if (Count > SizeT8{1}) {
                 Reserver::Release(List, static_cast<SystemLong>(Count));
             }
 
@@ -113,7 +113,7 @@ struct VariableTag {
                 Info.Hash   = src.Info.Hash;
             }
 
-            if (src.Count > 1) {
+            if (src.Count > SizeT8{1}) {
                 List = Reserver::Reserve<VariableInfo>(static_cast<SystemLong>(src.Count));
 
                 SizeT index = 0;

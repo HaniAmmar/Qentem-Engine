@@ -20,12 +20,12 @@ namespace Qentem {
 // Array memory backend that forwards allocation operations to Reserver.
 struct ArrayReserverBackend {
     template <typename Type_T>
-    QENTEM_INLINE static Type_T *Reserve(SizeT &capacity) {
+    QENTEM_INLINE static Type_T *Reserve(SizeT &capacity) noexcept {
         return Reserver::Reserve<Type_T>(static_cast<SystemLong>(capacity));
     }
 
     template <typename Type_T>
-    QENTEM_INLINE static void Release(Type_T *storage, SizeT capacity) {
+    QENTEM_INLINE static void Release(Type_T *storage, SizeT capacity) noexcept {
         Reserver::Release(storage, static_cast<SystemLong>(capacity));
     }
 
@@ -41,10 +41,7 @@ struct ArrayReserverBackend {
 };
 
 template <typename Type_T, SizeT Expansion_Multiplier_T = 2U, typename MemoryProvider_T = ArrayReserverBackend>
-struct Array : public ArrayBase<Type_T, Expansion_Multiplier_T, MemoryProvider_T> {
-    using BaseT = ArrayBase<Type_T, Expansion_Multiplier_T, MemoryProvider_T>;
-    using BaseT::BaseT;
-};
+using Array = ArrayBase<Type_T, Expansion_Multiplier_T, MemoryProvider_T>;
 
 } // namespace Qentem
 
