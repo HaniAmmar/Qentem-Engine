@@ -33,6 +33,27 @@ struct ToCharsHelper {
     template <typename Stream_T, typename Value_T>
     struct CharConverter_T;
 
+    // UTF-16 / UTF-32 element types. (Partial specializations, because explicit ones are not allowed at class scope.)
+    template <typename Char_T, typename = void>
+    struct IsWideChar {
+        static constexpr bool Value = false;
+    };
+
+    template <typename Dummy_T>
+    struct IsWideChar<char16_t, Dummy_T> {
+        static constexpr bool Value = true;
+    };
+
+    template <typename Dummy_T>
+    struct IsWideChar<char32_t, Dummy_T> {
+        static constexpr bool Value = true;
+    };
+
+    template <typename Dummy_T>
+    struct IsWideChar<wchar_t, Dummy_T> {
+        static constexpr bool Value = true;
+    };
+
     template <typename Stream_T, typename... Values_T>
     static void Write(Stream_T &stream, const Values_T &...values) {
         (Writer<Stream_T, typename QTraits::Decay<Values_T>::Type>::Write(stream, values), ...);
@@ -41,10 +62,17 @@ struct ToCharsHelper {
     template <typename Stream_T, typename Value_T>
     struct Writer {
         static void Write(Stream_T &stream, const Value_T &value) {
-            using CharConverter = CharConverter_T<Stream_T, typename QTraits::Decay<decltype(value.begin())>::Type>;
+            using Char_T = typename QTraits::Decay<decltype(value.begin())>::Type;
 
-            for (const auto &v : value) {
-                CharConverter::Convert(stream, v);
+            if constexpr (IsWideChar<Char_T>::Value) {
+                // UTF-16 / UTF-32 text: surrogate pairs and invalid values are handled in one place.
+                Unicode::ToUTF<char>(stream, value.begin(), value.end());
+            } else {
+                using CharConverter = CharConverter_T<Stream_T, Char_T>;
+
+                for (const auto &v : value) {
+                    CharConverter::Convert(stream, v);
+                }
             }
         }
 
@@ -78,7 +106,7 @@ struct ToCharsHelper {
         }
 
         static void Write(Stream_T &stream, const char *str) {
-            stream.Write(str, StringUtils::Count<char, SizeT32>(str));
+            stream.Write(str, StringUtils::Count<char>(str));
         }
     };
 
@@ -89,7 +117,8 @@ struct ToCharsHelper {
         }
 
         static void Write(Stream_T &stream, const signed char *str) {
-            stream.Write(str, StringUtils::Count<signed char, SizeT32>(str));
+            const char *ch_ptr = reinterpret_cast<const char *>(str);
+            stream.Write(ch_ptr, StringUtils::Count<char>(ch_ptr));
         }
     };
 
@@ -100,58 +129,61 @@ struct ToCharsHelper {
         }
 
         static void Write(Stream_T &stream, const unsigned char *str) {
-            stream.Write(reinterpret_cast<const char *>(str), StringUtils::Count<unsigned char, SizeT32>(str));
+            const char *ch_ptr = reinterpret_cast<const char *>(str);
+            stream.Write(ch_ptr, StringUtils::Count<char>(ch_ptr));
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, char16_t> {
         static void Write(Stream_T &stream, char16_t ch) {
-            Unicode::ToUTF<char>(ch, stream);
+            SizeT32 unicode = static_cast<SizeT32>(ch);
+
+            if (Unicode::IsHighSurrogate(unicode)) {
+                stream.Write(static_cast<char>(unicode));
+                stream.Write(static_cast<char>(unicode >> 8U));
+                return;
+            }
+
+            if (Unicode::IsLowSurrogate(unicode) && stream.Length() >= SizeT{2}) {
+                char *last = stream.Last();
+
+                SizeT32 last_unicode = static_cast<SizeT32>(static_cast<SizeT8>(*last)) << 8U;
+                last_unicode |= static_cast<SizeT32>(static_cast<SizeT8>(*(--last)));
+
+                if (Unicode::IsHighSurrogate(last_unicode)) {
+                    stream.SetLength(stream.Length() - SizeT{2});
+                    unicode = Unicode::CombineSurrogates(last_unicode, unicode);
+                }
+            }
+
+            Unicode::ToUTF<char>(stream, unicode);
         }
 
         static void Write(Stream_T &stream, const char16_t *str) {
-            SizeT       index{0};
-            const SizeT length = StringUtils::Count(str);
-
-            while (index < length) {
-                Unicode::ToUTF<char>(static_cast<SizeT32>(str[index]), stream);
-                ++index;
-            }
+            Unicode::ToUTF<char>(stream, str, (str + StringUtils::Count(str)));
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, char32_t> {
         static void Write(Stream_T &stream, char32_t ch) {
-            Unicode::ToUTF<char>(ch, stream);
+            Unicode::ToUTF<char>(stream, ch);
         }
 
         static void Write(Stream_T &stream, const char32_t *str) {
-            SizeT       index{0};
-            const SizeT length = StringUtils::Count(str);
-
-            while (index < length) {
-                Unicode::ToUTF<char>(str[index], stream);
-                ++index;
-            }
+            Unicode::ToUTF<char>(stream, str, (str + StringUtils::Count(str)));
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, wchar_t> {
         static void Write(Stream_T &stream, wchar_t ch) {
-            Unicode::ToUTF<char>(ch, stream);
+            Unicode::ToUTF<char>(stream, static_cast<SizeT32>(ch));
         }
 
         static void Write(Stream_T &stream, const wchar_t *str) {
-            SizeT       index{0};
-            const SizeT length = StringUtils::Count(str);
-
-            while (index < length) {
-                Unicode::ToUTF<char>(static_cast<SizeT32>(str[index]), stream);
-                ++index;
-            }
+            Unicode::ToUTF<char>(stream, str, (str + StringUtils::Count(str)));
         }
     };
 
