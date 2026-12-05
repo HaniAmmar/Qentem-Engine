@@ -54,6 +54,15 @@ struct ToCharsHelper {
         static constexpr bool Value = true;
     };
 
+    static void SetFloatFormat(SizeT32               precision,
+                               Digit::RealFormatType type = Digit::RealFormatType::SemiFixed) noexcept {
+        nnumber_format_ = Digit::RealFormatInfo{precision, type};
+    }
+
+    static void ResetFloatFormat() noexcept {
+        nnumber_format_ = Digit::RealFormatInfo{2U, Digit::RealFormatType::SemiFixed};
+    }
+
     template <typename Stream_T, typename... Values_T>
     static void Write(Stream_T &stream, const Values_T &...values) {
         (Writer<Stream_T, typename QTraits::Decay<Values_T>::Type>::Write(stream, values), ...);
@@ -287,7 +296,7 @@ struct ToCharsHelper {
     template <typename Stream_T>
     struct Writer<Stream_T, float> {
         static void Write(Stream_T &stream, float number) {
-            Digit::NumberToString(stream, number, {2, Digit::RealFormatType::SemiFixed});
+            Digit::NumberToString(stream, number, nnumber_format_);
         }
 
         static void Write(Stream_T &stream, const float *number) {
@@ -298,7 +307,7 @@ struct ToCharsHelper {
     template <typename Stream_T>
     struct Writer<Stream_T, double> {
         static void Write(Stream_T &stream, double number) {
-            Digit::NumberToString(stream, number, {2, Digit::RealFormatType::SemiFixed});
+            Digit::NumberToString(stream, number, nnumber_format_);
         }
 
         static void Write(Stream_T &stream, const double *number) {
@@ -347,6 +356,8 @@ struct ToCharsHelper {
             Unicode::ToUTF<char>(static_cast<SizeT32>(ch), stream);
         }
     };
+
+    inline static Digit::RealFormatInfo nnumber_format_{2U, Digit::RealFormatType::SemiFixed};
 };
 
 } // namespace Qentem
