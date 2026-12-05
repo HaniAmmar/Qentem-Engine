@@ -72,7 +72,7 @@ struct Digit {
 
             if constexpr (!IsUnsigned<Number_T>()) {
                 if (number < 0) {
-                    qn.Integer = static_cast<Number_T>(-qn.Integer);
+                    qn.Natural = static_cast<decltype(qn.Natural)>(QNumberType_T{0}.Natural - qn.Natural);
                     stream.Write(DigitUtils::DigitChar::Negative);
                 }
             }
