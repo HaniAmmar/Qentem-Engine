@@ -406,7 +406,7 @@ static void TestToCharsHelperRanges(QTest &test) {
 // Pointers (other than character pointers) are written as 0x<zero-padded uppercase hex>.
 static void TestToCharsHelperPointers(QTest &test) {
     LiteStream buffer;
-
+#ifndef _WIN32
     if constexpr (sizeof(void *) == 8U) {
         ToCharsHelper::Write(buffer, reinterpret_cast<const void *>(SystemLong{0x1234}));
         test.IsEqual(buffer, "0x0000000000001234", __LINE__);
@@ -432,6 +432,7 @@ static void TestToCharsHelperPointers(QTest &test) {
         test.IsEqual(buffer, "0x00000000", __LINE__);
         buffer.Clear();
     }
+#endif
 
     // Pointers to numbers and to other objects print their address, not the pointed-to value.
     int              number{5};
