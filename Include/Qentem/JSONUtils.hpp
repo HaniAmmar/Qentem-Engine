@@ -90,80 +90,88 @@ struct JSONUtils {
                     ++offset;
                     offset2 = offset;
                     ++offset2;
-                    const Char_T ch = content[offset];
 
-                    switch (ch) {
-                        case NotationConstants::QuoteChar:
-                        case NotationConstants::BSlashChar:
-                        case NotationConstants::SlashChar: {
-                            stream.Write(ch);
-                            break;
-                        }
+                    if (offset < length) {
+                        // A backslash must be followed by a character.
 
-                        case NotationConstants::B_Char: {
-                            stream.Write(NotationConstants::BackSpaceControlChar);
-                            break;
-                        }
+                        const Char_T ch = content[offset];
 
-                        case NotationConstants::T_Char: {
-                            stream.Write(NotationConstants::TabControlChar);
-                            break;
-                        }
-
-                        case NotationConstants::N_Char: {
-                            stream.Write(NotationConstants::LineControlChar);
-                            break;
-                        }
-
-                        case NotationConstants::F_Char: {
-                            stream.Write(NotationConstants::FormfeedControlChar);
-                            break;
-                        }
-
-                        case NotationConstants::R_Char: {
-                            stream.Write(NotationConstants::CarriageControlChar);
-                            break;
-                        }
-
-                        case NotationConstants::CU_Char:
-                        case NotationConstants::U_Char: {
-                            ++offset;
-
-                            if ((length - offset) > SizeT{3}) {
-                                SizeT32 code = Digit::HexStringToNumber<SizeT32>((content + offset), SizeT{4});
-                                offset += SizeT{4};
-                                offset2 = offset;
-
-                                if ((code >> 8U) != 0xD8U) {
-                                    Unicode::ToUTF<Char_T>(code, stream);
-                                    continue;
-                                }
-
-                                // Surrogate
-                                if ((length - offset) > SizeT{5}) {
-                                    code = (code ^ 0xD800U) << 10U;
-                                    offset += SizeT{2};
-
-                                    code += Digit::HexStringToNumber<SizeT32>((content + offset), SizeT{4}) & 0x3FFU;
-                                    code += 0x10000U;
-
-                                    Unicode::ToUTF<Char_T>(code, stream);
-
-                                    offset += SizeT{4};
-                                    offset2 = offset;
-                                    continue;
-                                }
+                        switch (ch) {
+                            case NotationConstants::QuoteChar:
+                            case NotationConstants::BSlashChar:
+                            case NotationConstants::SlashChar: {
+                                stream.Write(ch);
+                                break;
                             }
 
-                            return 0;
+                            case NotationConstants::B_Char: {
+                                stream.Write(NotationConstants::BackSpaceControlChar);
+                                break;
+                            }
+
+                            case NotationConstants::T_Char: {
+                                stream.Write(NotationConstants::TabControlChar);
+                                break;
+                            }
+
+                            case NotationConstants::N_Char: {
+                                stream.Write(NotationConstants::LineControlChar);
+                                break;
+                            }
+
+                            case NotationConstants::F_Char: {
+                                stream.Write(NotationConstants::FormfeedControlChar);
+                                break;
+                            }
+
+                            case NotationConstants::R_Char: {
+                                stream.Write(NotationConstants::CarriageControlChar);
+                                break;
+                            }
+
+                            case NotationConstants::CU_Char:
+                            case NotationConstants::U_Char: {
+                                ++offset; // First hexadecimal digit.
+
+                                SizeT32 code;
+
+                                if (parseHex4(content, offset, length, code)) {
+                                    offset += SizeT{4};
+
+                                    // A high surrogate must be followed immediately by an escaped low surrogate;
+                                    // together they are one code point. Otherwise it stays unpaired and ToUTF() writes
+                                    // U+FFFD for it, and the text that follows is left alone. A lone low surrogate gets
+                                    // the same treatment.
+                                    if (Unicode::IsHighSurrogate(code) && ((length - offset) > SizeT{5}) &&
+                                        (content[offset] == NotationConstants::BSlashChar) &&
+                                        ((content[offset + SizeT{1}] == NotationConstants::U_Char) ||
+                                         (content[offset + SizeT{1}] == NotationConstants::CU_Char))) {
+                                        SizeT32 low{0};
+
+                                        if (parseHex4(content, (offset + SizeT{2}), length, low) &&
+                                            Unicode::IsLowSurrogate(low)) {
+                                            code = Unicode::CombineSurrogates(code, low);
+                                            offset += SizeT{6};
+                                        }
+                                    }
+
+                                    offset2 = offset;
+                                    Unicode::ToUTF<Char_T>(stream, code);
+                                    continue;
+                                }
+
+                                return 0;
+                            }
+
+                            default: {
+                                return 0;
+                            }
                         }
 
-                        default: {
-                            return 0;
-                        }
+                        break;
                     }
 
-                    break;
+                    return 0;
                 }
 
                 case NotationConstants::LineControlChar:
@@ -275,6 +283,40 @@ struct JSONUtils {
         static constexpr SizeT         NullStringLength = SizeT{4};
         static constexpr const Char_T *NullString       = &(JSONLiterals_T<Char_T, sizeof(Char_T)>::NullString[0]);
     };
+
+  private:
+    template <typename Char_T>
+    static bool parseHex4(const Char_T *content, SizeT offset, SizeT length, SizeT32 &value) noexcept {
+        if ((length - offset) >= SizeT{4}) {
+            SizeT32 number{0};
+            SizeT   index{0};
+
+            do {
+                const SizeT32 ch = static_cast<SizeT32>(content[offset + index]);
+                SizeT32       digit;
+
+                if ((ch >= SizeT32{'0'}) && (ch <= SizeT32{'9'})) {
+                    digit = (ch - SizeT32{'0'});
+                } else if ((ch >= SizeT32{'a'}) && (ch <= SizeT32{'f'})) {
+                    digit = ((ch - SizeT32{'a'}) + 10U);
+                } else if ((ch >= SizeT32{'A'}) && (ch <= SizeT32{'F'})) {
+                    digit = ((ch - SizeT32{'A'}) + 10U);
+                } else {
+                    return false;
+                }
+
+                number = ((number << 4U) | digit);
+
+                ++index;
+            } while (index < SizeT{4});
+
+            value = number;
+
+            return true;
+        }
+
+        return false;
+    }
 };
 
 } // namespace Qentem

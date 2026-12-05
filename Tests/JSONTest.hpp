@@ -1379,11 +1379,15 @@ static void TestParse7(QTest &test) {
 
     str   = R"(["\uD83E\uFC59"])";
     value = JSON::Parse(str.First(), str.Length());
-    test.IsTrue(StringUtils::IsEqual("🡙", value[0].StringStorage(), value[0].Length()), __LINE__);
+    test.IsTrue(StringUtils::IsEqual("\xEF\xBF\xBD\xEF\xB1\x99", value[0].StringStorage(), value[0].Length()),
+                __LINE__);
 
     str   = R"(["\UD800\UDE83W\U003DW\UD800\UDE83\U00A1\UD83E\UFC59\U08A7"])";
     value = JSON::Parse(str.First(), str.Length());
-    test.IsTrue(StringUtils::IsEqual("𐊃W=W𐊃¡🡙ࢧ", value[0].StringStorage(), value[0].Length()), __LINE__);
+    test.IsTrue(StringUtils::IsEqual("𐊃W=W𐊃¡\xEF\xBF\xBD\xEF\xB1\x99"
+                                     "ࢧ",
+                                     value[0].StringStorage(), value[0].Length()),
+                __LINE__);
 }
 
 static void TestParse8(QTest &test) {
