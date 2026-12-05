@@ -3796,10 +3796,10 @@ static void TestSubTemplateLTag1(QTest &test) {
     templates_cache.Clear();
     value.Reset();
 
-    value[L"abc"] = L"ABC";
+    value[L"abc"][L"def"][L"555"] = L"ABC";
 
     main_content = LR"((start content) {st:template_id} (end content))";
-    sub_content1 = LR"((start sub content) {var:abc} (end sub content))";
+    sub_content1 = LR"((start sub content) {var:abc[def][555]} (end sub content))";
 
     main_template         = {main_content, StringUtils::Count(main_content), id_gen++};
     value[L"template_id"] = id_gen;
