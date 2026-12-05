@@ -137,18 +137,20 @@ struct QConsole {
   private:
     QENTEM_NOINLINE static void writeAll(const char *data, SystemLong length) noexcept {
 #if defined(_WIN32)
-        DWORD written = 0;
+        const HANDLE     handle    = GetStdHandle(STD_OUTPUT_HANDLE);
+        const SystemLong MAX_CHUNK = 0x7FFFFFFF;
 
         while (length != 0) {
-            ::WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), data, length, &written, nullptr);
+            const DWORD chunk = static_cast<DWORD>((length > MAX_CHUNK) ? MAX_CHUNK : length);
 
-            if (written > 0) {
-                length -= static_cast<SizeT32>(written);
-                data += written;
-                continue;
+            DWORD written = 0;
+
+            if (!::WriteFile(handle, data, chunk, &written, nullptr) || (written == 0)) {
+                return;
             }
 
-            return;
+            length -= static_cast<SystemLong>(written);
+            data += written;
         }
 #elif defined(__linux__)
         while (length != 0) {
