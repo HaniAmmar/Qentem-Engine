@@ -30,13 +30,13 @@ else()
 
     if (ENABLE_COVERAGE)
         add_compile_options(--coverage -g -O0)
-    endif()
+   endif()
 
     if (ENABLE_AVX2)
         add_compile_options(-D QENTEM_AVX2)
     elseif(ENABLE_SSE2)
         add_compile_options(-D QENTEM_SSE2)
-    endif()
+   endif()
 endif()
 
 # MemoryBlock
@@ -119,6 +119,14 @@ if (ENABLE_COVERAGE)
     target_link_libraries(DigitTest --coverage)
 endif()
 
+# ToCharsHelper
+add_executable(ToCharsHelperTest Tests/ToCharsHelperTest.cpp)
+add_test(NAME ToCharsHelperTest COMMAND ToCharsHelperTest)
+
+if (ENABLE_COVERAGE)
+    target_link_libraries(ToCharsHelperTest --coverage)
+endif()
+
 # HArray
 add_executable(HArrayTest Tests/HArrayTest.cpp)
 add_test(NAME HArrayTest COMMAND HArrayTest)
@@ -189,7 +197,7 @@ add_test(NAME TemplateLTest COMMAND TemplateLTest)
 
 if (ENABLE_COVERAGE)
     target_link_libraries(TemplateLTest --coverage)
- endif()
+endif()
 
 # Template (16bit character)
 add_executable(TemplateUTest Tests/TemplateUTest.cpp)
@@ -197,7 +205,7 @@ add_test(NAME TemplateUTest COMMAND TemplateUTest)
 
 if (ENABLE_COVERAGE)
     target_link_libraries(TemplateUTest --coverage)
- endif()
+endif()
 
 # Encoding/Base64
 add_executable(Base64Test Tests/Encoding/Base64Test.cpp)

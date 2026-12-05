@@ -42,6 +42,7 @@ extern "C" int __cxa_thread_atexit(void (*f)(), void *o, void *d) {
 #include "DequeTest.hpp"
 #include "BigIntTest.hpp"
 #include "DigitTest.hpp"
+#include "ToCharsHelperTest.hpp"
 #include "HArrayTest.hpp"
 #include "HListTest.hpp"
 #include "UnicodeTest.hpp"
@@ -60,15 +61,15 @@ namespace Test {
 
 static int PrintResult(int passed, int failed) {
     if (failed == 0) {
-        QConsole::Print(QConsole::GetColor(QConsole::Color::PassColor), "All good. (", passed, ") tests",
+        QConsole::Print(QConsole::GetColor(QConsole::Color::PassColor), "All tests passed. (", passed, " test files)",
                         QConsole::GetColor(QConsole::Color::EndColor), "\n\n");
 
         return 0;
     }
 
-    QConsole::Print(QConsole::GetColor(QConsole::Color::ErrorColor), "Not good!",
-                    QConsole::GetColor(QConsole::Color::EndColor), " ", failed, " out of ", (passed + failed),
-                    " failed.\n\n");
+    QConsole::Print(QConsole::GetColor(QConsole::Color::ErrorColor), "Tests failed.",
+                    QConsole::GetColor(QConsole::Color::EndColor), " (", failed, " of ", (passed + failed),
+                    " test files)\n\n");
 
     return 1;
 }
@@ -84,8 +85,18 @@ static void SelfTestLeak(QTest &test, char *&ptr) {
     test.IsNotNull(nptr, 1);
     test.IsEqual(true, false, 4);
     test.IsNotEqual(true, true, 5);
-    test.IsNotEqual(u'a', u'a', 7);
-    test.IsNotEqual(U'a', U'a', 6);
+    test.IsNotEqual(u'a', u'a', 6);
+    test.IsNotEqual(U'a', U'a', 7);
+
+    const char *a = "a";
+    const char *b = "a";
+    const char *c = "c";
+
+    test.IsEqualBytes(a, b, 1, 8);
+    test.IsNotEqualBytes(a, b, 1, 9);
+
+    test.IsEqualBytes(a, c, 1, 10);
+    test.IsNotEqualBytes(a, c, 1, 10);
 }
 
 QENTEM_MAYBE_UNUSED
@@ -131,6 +142,7 @@ static int RunTests() {
     ((Test::RunDequeTests() == 0) ? ++passed : ++failed);
     ((Test::RunBigIntTests() == 0) ? ++passed : ++failed);
     ((Test::RunDigitTests() == 0) ? ++passed : ++failed);
+    ((Test::RunToCharsHelperTests() == 0) ? ++passed : ++failed);
     ((Test::RunHArrayTests() == 0) ? ++passed : ++failed);
     ((Test::RunHListTests() == 0) ? ++passed : ++failed);
     ((Test::RunUnicodeTests() == 0) ? ++passed : ++failed);
