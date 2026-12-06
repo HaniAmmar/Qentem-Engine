@@ -332,6 +332,7 @@ This design favors high-throughput workloads by keeping allocation state local t
     mkdir -p Build
     c++ -std=c++17 -I ./Include ./Tests/Test.cpp -o ./Build/QTest.bin
     ```
+    **Note:** When compiling for 32-bit targets, `-fomit-frame-pointer` may be required to avoid register constraint errors in inline assembly. Add it to the compiler flags when needed.
 
 -   make
 
