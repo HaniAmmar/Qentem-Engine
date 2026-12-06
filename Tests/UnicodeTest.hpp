@@ -533,6 +533,40 @@ static void TestToUTFFromUTF8(QTest &test) {
                  __LINE__);
     utf8_ss.Clear();
 
+    // Overlong four-byte encodings (F0 followed by 80..8F). F0 is not accepted here, so the lead and every byte
+    // after it are separate errors; a decoder that reads four bytes and then notices would report only one.
+    const SizeT8 overlong_four_min[] = {0xF0U, 0x80U, 0x80U, 0x80U};
+    Unicode::ToUTF<char32_t>(utf32_ss, overlong_four_min, overlong_four_min + 4);
+    test.IsEqual(utf32_ss, U"\uFFFD\uFFFD\uFFFD\uFFFD", __LINE__);
+    utf32_ss.Clear();
+
+    const SizeT8 overlong_four_max[] = {0xF0U, 0x8FU, 0xBFU, 0xBFU};
+    Unicode::ToUTF<char32_t>(utf32_ss, overlong_four_max, overlong_four_max + 4);
+    test.IsEqual(utf32_ss, U"\uFFFD\uFFFD\uFFFD\uFFFD", __LINE__);
+    utf32_ss.Clear();
+
+    // Leads F5 to FF can never start a valid sequence, so the bytes after them are errors as well. (A lone F5 gives
+    // one replacement either way; it takes the continuation bytes to tell a rejected lead from an accepted one.)
+    const SizeT8 lead_f5[] = {0xF5U, 0x80U, 0x80U, 0x80U};
+    Unicode::ToUTF<char32_t>(utf32_ss, lead_f5, lead_f5 + 4);
+    test.IsEqual(utf32_ss, U"\uFFFD\uFFFD\uFFFD\uFFFD", __LINE__);
+    utf32_ss.Clear();
+
+    const SizeT8 lead_f7[] = {0xF7U, 0xBFU, 0xBFU, 0xBFU};
+    Unicode::ToUTF<char32_t>(utf32_ss, lead_f7, lead_f7 + 4);
+    test.IsEqual(utf32_ss, U"\uFFFD\uFFFD\uFFFD\uFFFD", __LINE__);
+    utf32_ss.Clear();
+
+    const SizeT8 lead_f8[] = {0xF8U, 0x88U, 0x80U, 0x80U, 0x80U};
+    Unicode::ToUTF<char32_t>(utf32_ss, lead_f8, lead_f8 + 5);
+    test.IsEqual(utf32_ss, U"\uFFFD\uFFFD\uFFFD\uFFFD\uFFFD", __LINE__);
+    utf32_ss.Clear();
+
+    const SizeT8 lead_ff[] = {0xFFU, 0x80U, 0x80U, 0x80U};
+    Unicode::ToUTF<char32_t>(utf32_ss, lead_ff, lead_ff + 4);
+    test.IsEqual(utf32_ss, U"\uFFFD\uFFFD\uFFFD\uFFFD", __LINE__);
+    utf32_ss.Clear();
+
     // Embedded null bytes are valid input and do not terminate the range.
     const char embedded_null[] = {'A', '\0', 'B'};
     Unicode::ToUTF<char32_t>(utf32_ss, embedded_null, embedded_null + 3);
@@ -614,6 +648,17 @@ static void TestToUTFFromUTF16(QTest &test) {
     test.IsEqual(utf8_ss, "\xEF\xBF\xBD", __LINE__);
     utf8_ss.Clear();
 
+    // Signed 16-bit input is read as unsigned code units: D83D DE00 is a pair even though both are negative as `short`.
+    const short signed_pair[] = {static_cast<short>(0xD83D), static_cast<short>(0xDE00)};
+    Unicode::ToUTF<char>(utf8_ss, &(signed_pair[0]), (&(signed_pair[0]) + 2));
+    test.IsEqual(utf8_ss, "\xF0\x9F\x98\x80", __LINE__);
+    utf8_ss.Clear();
+
+    const short signed_bmp[] = {static_cast<short>(0xFFFD), static_cast<short>(0x20AC), static_cast<short>(0xE000)};
+    Unicode::ToUTF<char>(utf8_ss, &(signed_bmp[0]), (&(signed_bmp[0]) + 3));
+    test.IsEqual(utf8_ss, "\xEF\xBF\xBD\xE2\x82\xAC\xEE\x80\x80", __LINE__);
+    utf8_ss.Clear();
+
     // Empty text.
     Unicode::ToUTF<char>(utf8_ss, &(pair[0]), &(pair[0]));
     test.IsEqual(utf8_ss.Length(), SizeT{0}, __LINE__);
@@ -621,6 +666,17 @@ static void TestToUTFFromUTF16(QTest &test) {
 
 static void TestToUTFFromUTF32(QTest &test) {
     StringStream<char> utf8_ss;
+
+    // Signed 32-bit input (for example wchar_t where it is signed): a negative value is a value above U+10FFFF.
+    const int signed_text[] = {-1, 0x41, static_cast<int>(0x80000000U), 0x1F600};
+    Unicode::ToUTF<char>(utf8_ss, &(signed_text[0]), (&(signed_text[0]) + 4));
+    test.IsEqual(utf8_ss,
+                 "\xEF\xBF\xBD"
+                 "A"
+                 "\xEF\xBF\xBD"
+                 "\xF0\x9F\x98\x80",
+                 __LINE__);
+    utf8_ss.Clear();
 
     // Valid scalar values pass through; surrogates and out-of-range values become U+FFFD.
     const char32_t text[] = {U'A', 0xD800, 0x110000, U'\U0001F600', 0xDFFF, 0xFFFFFFFF, U'\u20AC'};
