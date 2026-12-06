@@ -52,9 +52,7 @@ static bool IsPointerText(const LiteStream &buffer) noexcept {
     return ok;
 }
 
-static void TestToCharsHelperText(QTest &test) {
-    LiteStream buffer{};
-
+static void TestToCharsHelperText(QTest &test, LiteStream &buffer) {
     // No values writes nothing.
     ToCharsHelper::Write(buffer);
     test.IsEqual(buffer.Length(), SizeT{0}, __LINE__);
@@ -107,9 +105,7 @@ static void TestToCharsHelperText(QTest &test) {
     buffer.Clear();
 }
 
-static void TestToCharsHelperKeywords(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperKeywords(QTest &test, LiteStream &buffer) {
     ToCharsHelper::Write(buffer, true);
     test.IsEqual(buffer, "true", __LINE__);
     buffer.Clear();
@@ -123,9 +119,7 @@ static void TestToCharsHelperKeywords(QTest &test) {
     buffer.Clear();
 }
 
-static void TestToCharsHelperIntegers(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperIntegers(QTest &test, LiteStream &buffer) {
     ToCharsHelper::Write(buffer, 0);
     test.IsEqual(buffer, "0", __LINE__);
     buffer.Clear();
@@ -155,9 +149,7 @@ static void TestToCharsHelperIntegers(QTest &test) {
     buffer.Clear();
 }
 
-static void TestToCharsHelperIntegerLimits(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperIntegerLimits(QTest &test, LiteStream &buffer) {
     ToCharsHelper::Write(buffer, (-2147483647 - 1));
     test.IsEqual(buffer, "-2147483648", __LINE__);
     buffer.Clear();
@@ -195,9 +187,7 @@ static void TestToCharsHelperIntegerLimits(QTest &test) {
 }
 
 // Real numbers are written with at most two fractional digits, without trailing zeros.
-static void TestToCharsHelperReals(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperReals(QTest &test, LiteStream &buffer) {
     ToCharsHelper::Write(buffer, 1.5F);
     test.IsEqual(buffer, "1.5", __LINE__);
     buffer.Clear();
@@ -299,9 +289,7 @@ static void TestToCharsHelperReals(QTest &test) {
     buffer.Clear();
 }
 
-static void TestToCharsHelperUnicode(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperUnicode(QTest &test, LiteStream &buffer) {
     // Single code points are written as UTF-8.
     ToCharsHelper::Write(buffer, u'a');
     test.IsEqual(buffer, "a", __LINE__);
@@ -358,9 +346,7 @@ static void TestToCharsHelperUnicode(QTest &test) {
 }
 
 // Anything with begin() and end() is written element by element.
-static void TestToCharsHelperRanges(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperRanges(QTest &test, LiteStream &buffer) {
     const StringView<char> view{"view"};
     ToCharsHelper::Write(buffer, view);
     test.IsEqual(buffer, "view", __LINE__);
@@ -404,42 +390,24 @@ static void TestToCharsHelperRanges(QTest &test) {
 }
 
 // Pointers (other than character pointers) are written as 0x<zero-padded uppercase hex>.
-static void TestToCharsHelperPointers(QTest &test) {
-    LiteStream buffer;
-#ifndef _WIN32
-    if constexpr (sizeof(void *) == 8U) {
-        ToCharsHelper::Write(buffer, reinterpret_cast<const void *>(SystemLong{0x1234}));
-        test.IsEqual(buffer, "0x0000000000001234", __LINE__);
-        buffer.Clear();
-
-        ToCharsHelper::Write(buffer, reinterpret_cast<const void *>(SystemLong{0xABCDEF0123456789ULL}));
-        test.IsEqual(buffer, "0xABCDEF0123456789", __LINE__);
-        buffer.Clear();
-
-        ToCharsHelper::Write(buffer, static_cast<const void *>(nullptr));
-        test.IsEqual(buffer, "0x0000000000000000", __LINE__);
-        buffer.Clear();
-    } else {
-        ToCharsHelper::Write(buffer, reinterpret_cast<const void *>(SystemLong{0x1234}));
-        test.IsEqual(buffer, "0x00001234", __LINE__);
-        buffer.Clear();
-
-        ToCharsHelper::Write(buffer, reinterpret_cast<const void *>(SystemLong{0xABCDEF01U}));
-        test.IsEqual(buffer, "0xABCDEF01", __LINE__);
-        buffer.Clear();
-
-        ToCharsHelper::Write(buffer, static_cast<const void *>(nullptr));
-        test.IsEqual(buffer, "0x00000000", __LINE__);
-        buffer.Clear();
-    }
-#endif
-
+static void TestToCharsHelperPointers(QTest &test, LiteStream &buffer) {
     // Pointers to numbers and to other objects print their address, not the pointed-to value.
     int              number{5};
     unsigned int     number2{9};
     bool             flag{true};
     LiteStream       other;
     StringView<char> view{"view"};
+
+    ToCharsHelper::Write(buffer, static_cast<const void *>(&buffer));
+    test.IsEqual(buffer.Length(), static_cast<SizeT>((sizeof(void *) * 2U) + 2U), __LINE__);
+    test.IsEqualBytes(buffer.First(), "0x", 2U, __LINE__);
+
+    if (buffer.Length() == static_cast<SizeT>((sizeof(void *) * 2U) + 2U)) {
+        SystemLong x_number = Digit::HexStringToNumber<SystemLong>((buffer.First() + 2U), buffer.Length() - 2U);
+        test.IsEqual(x_number, reinterpret_cast<SystemLong>(&buffer), __LINE__);
+    }
+
+    buffer.Clear();
 
     ToCharsHelper::Write(buffer, &number);
     test.IsTrue(IsPointerText(buffer), __LINE__);
@@ -472,9 +440,7 @@ static void TestToCharsHelperPointers(QTest &test) {
 }
 
 // Several values in one call, and several calls into the same stream (QConsole::Print() style).
-static void TestToCharsHelperMultiple(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperMultiple(QTest &test, LiteStream &buffer) {
     ToCharsHelper::Write(buffer, "a=", 1, ", b=", true, ", c=", 2.5, ", d=", nullptr, '\n');
     test.IsEqual(buffer, "a=1, b=true, c=2.5, d=null\n", __LINE__);
     buffer.Clear();
@@ -499,12 +465,11 @@ static void TestToCharsHelperMultiple(QTest &test) {
     buffer.Write("prefix:", SizeT{7});
     ToCharsHelper::Write(buffer, 42);
     test.IsEqual(buffer, "prefix:42", __LINE__);
+    buffer.Clear();
 }
 
 // Output that outgrows the stream's first allocation must not be truncated or corrupted.
-static void TestToCharsHelperLargeOutput(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperLargeOutput(QTest &test, LiteStream &buffer) {
     // 0..1999 written as separate numbers: 10 * 1 + 90 * 2 + 900 * 3 + 1000 * 4 = 6890 characters.
     for (int i = 0; i < 2000; ++i) {
         ToCharsHelper::Write(buffer, i);
@@ -550,20 +515,18 @@ static void TestToCharsHelperLargeOutput(QTest &test) {
     test.IsEqual(buffer.First()[0], '[', __LINE__);
     test.IsEqual(buffer.First()[10001], ']', __LINE__);
     test.IsEqual(buffer.First()[10000], static_cast<char>('a' + static_cast<char>(9999 % 26)), __LINE__);
+    buffer.Clear();
 }
 
-static void TestToCharsHelperSignedCharPointer(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperSignedCharPointer(QTest &test, LiteStream &buffer) {
     const signed char str[] = {'s', 'i', 'g', 'n', 'e', 'd', '\0'};
 
     ToCharsHelper::Write(buffer, static_cast<const signed char *>(&(str[0])));
     test.IsEqual(buffer, "signed", __LINE__);
+    buffer.Clear();
 }
 
-static void TestToCharsHelperSurrogatePairs(QTest &test) {
-    LiteStream buffer;
-
+static void TestToCharsHelperSurrogatePairs(QTest &test, LiteStream &buffer) {
     ToCharsHelper::Write(buffer, u"\U0001F600");
     test.IsEqualBytes(buffer.First(), "\xF0\x9F\x98\x80", buffer.Length(), __LINE__);
     test.IsEqual(buffer.Length(), SizeT{4}, __LINE__);
@@ -589,6 +552,7 @@ static void TestToCharsHelperSurrogatePairs(QTest &test) {
                  "x\xF0\x9F\x98\x80"
                  "y",
                  __LINE__);
+    buffer.Clear();
 }
 
 static int RunToCharsHelperTests() {
@@ -596,19 +560,21 @@ static int RunToCharsHelperTests() {
 
     test.PrintGroupName();
 
-    test.Test("ToCharsHelper Text Test", TestToCharsHelperText);
-    test.Test("ToCharsHelper Keywords Test", TestToCharsHelperKeywords);
-    test.Test("ToCharsHelper Integers Test", TestToCharsHelperIntegers);
-    test.Test("ToCharsHelper Integer Limits Test", TestToCharsHelperIntegerLimits);
-    test.Test("ToCharsHelper Reals Test", TestToCharsHelperReals);
-    test.Test("ToCharsHelper Unicode Test", TestToCharsHelperUnicode);
-    test.Test("ToCharsHelper Ranges Test", TestToCharsHelperRanges);
-    test.Test("ToCharsHelper Pointers Test", TestToCharsHelperPointers);
-    test.Test("ToCharsHelper Multiple Values Test", TestToCharsHelperMultiple);
-    test.Test("ToCharsHelper Large Output Test", TestToCharsHelperLargeOutput);
+    LiteStream buffer{};
 
-    test.Test("ToCharsHelper Signed Char Pointer Test", TestToCharsHelperSignedCharPointer);
-    test.Test("ToCharsHelper Surrogate Pairs Test", TestToCharsHelperSurrogatePairs);
+    test.Test("ToCharsHelper Text Test", TestToCharsHelperText, false, buffer);
+    test.Test("ToCharsHelper Keywords Test", TestToCharsHelperKeywords, false, buffer);
+    test.Test("ToCharsHelper Integers Test", TestToCharsHelperIntegers, false, buffer);
+    test.Test("ToCharsHelper Integer Limits Test", TestToCharsHelperIntegerLimits, false, buffer);
+    test.Test("ToCharsHelper Reals Test", TestToCharsHelperReals, false, buffer);
+    test.Test("ToCharsHelper Unicode Test", TestToCharsHelperUnicode, false, buffer);
+    test.Test("ToCharsHelper Ranges Test", TestToCharsHelperRanges, false, buffer);
+    test.Test("ToCharsHelper Pointers Test", TestToCharsHelperPointers, false, buffer);
+    test.Test("ToCharsHelper Multiple Values Test", TestToCharsHelperMultiple, false, buffer);
+    test.Test("ToCharsHelper Large Output Test", TestToCharsHelperLargeOutput, false, buffer);
+
+    test.Test("ToCharsHelper Signed Char Pointer Test", TestToCharsHelperSignedCharPointer, false, buffer);
+    test.Test("ToCharsHelper Surrogate Pairs Test", TestToCharsHelperSurrogatePairs, false, buffer);
 
     return test.EndTests();
 }
