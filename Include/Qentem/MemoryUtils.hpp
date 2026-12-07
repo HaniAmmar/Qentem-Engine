@@ -156,7 +156,7 @@ struct MemoryUtils {
      * @return This function does not return a value.
      */
     template <typename Type_T, typename Number_T = SizeT32>
-    QENTEM_INLINE static void SetToZeroByType(Type_T *ptr, Number_T count = 1U) noexcept {
+    QENTEM_INLINE static void SetToZero(Type_T *ptr, Number_T count = 1U) noexcept {
 #if defined(__GNUC__) || defined(__clang__)
         typedef SizeT64 __attribute__((__may_alias__)) SizeT64Alias;
         typedef SizeT32 __attribute__((__may_alias__)) SizeT32Alias;

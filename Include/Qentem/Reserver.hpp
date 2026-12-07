@@ -486,7 +486,7 @@ struct ReserverCore {
         r_size -= sizeof(SystemLong);
 
         if (r_size != 0) {
-            MemoryUtils::SetToZeroByType(l_ptr, (r_size / sizeof(SystemLong)));
+            MemoryUtils::SetToZero(l_ptr, (r_size / sizeof(SystemLong)));
         }
 
         return l_ptr;

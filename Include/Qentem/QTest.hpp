@@ -144,8 +144,8 @@ struct QTest {
                 char *buffer_1 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
                 char *buffer_2 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
 
-                MemoryUtils::SetToZeroByType(buffer_1, length_hex);
-                MemoryUtils::SetToZeroByType(buffer_2, length_hex);
+                MemoryUtils::SetToZero(buffer_1, length_hex);
+                MemoryUtils::SetToZero(buffer_2, length_hex);
 
                 Digit::ToHex(buffer_1, left_str.First(), len);
                 Digit::ToHex(buffer_2, right_str.First(), len);
@@ -174,8 +174,8 @@ struct QTest {
                 char *buffer_1 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
                 char *buffer_2 = Reserver::Reserve<char>(static_cast<SystemLong>(length_hex));
 
-                MemoryUtils::SetToZeroByType(buffer_1, length_hex);
-                MemoryUtils::SetToZeroByType(buffer_2, length_hex);
+                MemoryUtils::SetToZero(buffer_1, length_hex);
+                MemoryUtils::SetToZero(buffer_2, length_hex);
 
                 Digit::ToHex(buffer_1, left_str.First(), len);
                 Digit::ToHex(buffer_2, right_str.First(), len);
