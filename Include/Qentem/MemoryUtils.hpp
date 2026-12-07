@@ -316,6 +316,69 @@ struct MemoryUtils {
     }
 
     /**
+     * @brief Sets the contents of a memory region to a specified value using volatile stores.
+     *
+     * @details
+     * Assigns the specified `value` to each of `size` consecutive elements.
+     * The assignments are performed through a volatile-qualified pointer to
+     * discourage the compiler from eliminating the stores as dead stores.
+     *
+     * The function is also marked as non-inline to discourage optimizations
+     * that could undermine the intended operation.
+     *
+     * Each element is assigned independently using the assignment rules of
+     * `Type_T`. The element count is not a byte count.
+     *
+     * This operation only modifies the specified memory region. It does not
+     * destroy objects, release memory, clear registers, erase temporary copies
+     * of `value`, or guarantee removal of every copy of previously stored data.
+     *
+     * @tparam Type_T   The element type of the memory region.
+     * @tparam Value_T  The type of the value assigned to each element.
+     * @tparam Number_T The integer type used to specify the number of elements.
+     *                  Defaults to `SizeT32`.
+     *
+     * @param ptr   Pointer to the writable memory region to modify.
+     * @param value Value assigned to each element.
+     * @param count  Number of elements to modify, not the number of bytes.
+     *              Defaults to one.
+     *
+     * @pre `ptr` must reference writable storage containing at least `count`
+     *      consecutive elements of `Type_T`.
+     * @pre `Value_T` must be assignable to `Type_T` through a volatile-qualified
+     *      destination.
+     * @pre `Number_T` must be an integer type capable of representing the
+     *      element count.
+     *
+     * @note A null pointer or a non-positive element count results in no operation.
+     *
+     * @note Volatile stores and non-inlining are intended to resist dead-store
+     *       elimination, but the guarantees provided by a particular compiler
+     *       and target platform should be verified.
+     *
+     * @note This function does not provide thread synchronization or guarantee
+     *       protection against copies made elsewhere in the program.
+     *
+     * @warning Volatile stores and non-inlining alone do not guarantee secure
+     *          erasure of sensitive data. This function is not a substitute for
+     *          a platform-verified secure erasure mechanism.
+     *
+     * @return This function does not return a value.
+     */
+    template <typename Type_T, typename Value_T, typename Number_T = SizeT32>
+    QENTEM_NOINLINE static void SecureSetToValue(Type_T *ptr, Value_T value, Number_T count = 1U) noexcept {
+        if ((ptr != nullptr) && (count > 0)) {
+            Number_T         offset = 0;
+            volatile Type_T *des    = ptr;
+
+            do {
+                des[offset] = value;
+                ++offset;
+            } while (offset < count);
+        }
+    }
+
+    /**
      * @brief Assigns the same value to multiple consecutive elements.
      *
      * @details
@@ -342,13 +405,13 @@ struct MemoryUtils {
      *
      * @return This function does not return a value.
      */
-    template <typename Type_T, typename Value_T>
-    QENTEM_INLINE static void SetToValue(Type_T *ptr, Value_T value, SizeT size) noexcept {
+    template <typename Type_T, typename Value_T, typename Number_T = SizeT32>
+    QENTEM_INLINE static void SetToValue(Type_T *ptr, Value_T &&value, SizeT size = 1U) noexcept {
         if ((ptr != nullptr) && (size > 0)) {
-            SizeT offset = 0;
+            Number_T offset = 0;
 
             do {
-                ptr[offset] = value;
+                ptr[offset] = QUtility::Forward<Value_T>(value);
                 ++offset;
             } while (offset != size);
         }
