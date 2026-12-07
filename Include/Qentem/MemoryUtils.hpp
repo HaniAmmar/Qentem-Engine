@@ -33,7 +33,7 @@ struct MemoryUtils {
      * @brief Copies the object representations of multiple elements to another memory region.
      *
      * @details
-     * Copies `size` consecutive elements of `Type_T` from the source memory region
+     * Copies `count` consecutive elements of `Type_T` from the source memory region
      * to the destination. The implementation selects 64-bit, 32-bit, or byte-wise
      * copying according to the target architecture and the size and alignment
      * requirements of `Type_T`.
@@ -46,11 +46,11 @@ struct MemoryUtils {
      *
      * @param to   Pointer to the writable destination memory region.
      * @param from Pointer to the readable source memory region.
-     * @param size Number of elements to copy, not the number of bytes.
+     * @param count Number of elements to copy, not the number of bytes.
      *
-     * @pre `to` must reference writable storage sufficient for `size` elements.
-     * @pre If `size` is positive, `from` must reference readable storage containing
-     *      at least `size` elements and must satisfy the alignment requirements
+     * @pre `to` must reference writable storage sufficient for `count` elements.
+     * @pre If `count` is positive, `from` must reference readable storage containing
+     *      at least `count` elements and must satisfy the alignment requirements
      *      of the selected copying path.
      * @pre The source and destination memory regions must not overlap.
      * @pre The element count and resulting byte count must fit in the internal
@@ -66,7 +66,7 @@ struct MemoryUtils {
      * @return This function does not return a value.
      */
     template <typename Type_T, typename Number_T>
-    QENTEM_INLINE static void CopyTo(Type_T *to, const void *from, Number_T size) noexcept {
+    QENTEM_INLINE static void CopyTo(Type_T *to, const void *from, Number_T count) noexcept {
 #if defined(__GNUC__) || defined(__clang__)
         typedef SizeT64 __attribute__((__may_alias__)) SizeT64Alias;
         typedef SizeT32 __attribute__((__may_alias__)) SizeT32Alias;
@@ -86,40 +86,40 @@ struct MemoryUtils {
         constexpr bool IS_ALIGNED4 =
             ((TYPE_ALIGN % alignof(SizeT32Alias)) == 0) && ((TYPE_SIZE % sizeof(SizeT32Alias)) == 0);
 
-        if ((to != nullptr) && (from != nullptr) && (size > 0)) {
-            Count_T count  = static_cast<Count_T>(size);
+        if ((to != nullptr) && (from != nullptr) && (count > 0)) {
+            Count_T size   = static_cast<Count_T>(count);
             Count_T offset = 0;
 
             if constexpr (QentemConfig::Is64bit && IS_ALIGNED8) {
                 SizeT64Alias       *des64 = reinterpret_cast<SizeT64Alias *>(to);
                 const SizeT64Alias *src64 = static_cast<const SizeT64Alias *>(from);
 
-                count *= (TYPE_SIZE / sizeof(SizeT64Alias));
+                size *= (TYPE_SIZE / sizeof(SizeT64Alias));
 
                 do {
                     des64[offset] = src64[offset];
                     ++offset;
-                } while (offset < count);
+                } while (offset < size);
             } else if constexpr (IS_ALIGNED4) {
                 SizeT32Alias       *des32 = reinterpret_cast<SizeT32Alias *>(to);
                 const SizeT32Alias *src32 = static_cast<const SizeT32Alias *>(from);
 
-                count *= (TYPE_SIZE / sizeof(SizeT32Alias));
+                size *= (TYPE_SIZE / sizeof(SizeT32Alias));
 
                 do {
                     des32[offset] = src32[offset];
                     ++offset;
-                } while (offset < count);
+                } while (offset < size);
             } else {
                 unsigned char       *des8 = reinterpret_cast<unsigned char *>(to);
                 const unsigned char *src8 = static_cast<const unsigned char *>(from);
 
-                count *= TYPE_SIZE;
+                size *= TYPE_SIZE;
 
                 do {
                     des8[offset] = src8[offset];
                     ++offset;
-                } while (offset < count);
+                } while (offset < size);
             }
         }
     }
@@ -128,9 +128,9 @@ struct MemoryUtils {
      * @brief Sets the object representation of multiple elements to zero.
      *
      * @details
-     * Clears `size` consecutive elements by writing zero to their underlying
+     * Clears `count` consecutive elements by writing zero to their underlying
      * memory representation. The implementation selects 64-bit, 32-bit, or
-     * byte-wise stores according to the target architecture and the size and
+     * byte-wise stores according to the target architecture and the count and
      * alignment requirements of `Type_T`.
      *
      * This operation performs raw memory writes. It does not invoke constructors,
@@ -140,12 +140,12 @@ struct MemoryUtils {
      * @tparam Number_T The integer type used to specify the number of elements.
      *
      * @param ptr  Pointer to the writable memory region.
-     * @param size Number of elements to clear, not the number of bytes.
+     * @param count Number of elements to clear, not the number of bytes.
      *             Defaults to one element.
      *
-     * @pre `ptr` must reference writable storage sufficient for `size` elements.
+     * @pre `ptr` must reference writable storage sufficient for `count` elements.
      * @pre The element count and resulting byte count must fit in the internal
-     *      size type.
+     *      count type.
      *
      * @warning This function sets memory bytes to zero; it does not perform
      *          C++ value-initialization. Use it only when an all-zero object
@@ -156,7 +156,7 @@ struct MemoryUtils {
      * @return This function does not return a value.
      */
     template <typename Type_T, typename Number_T = SizeT32>
-    QENTEM_INLINE static void SetToZeroByType(Type_T *ptr, Number_T size = 1) noexcept {
+    QENTEM_INLINE static void SetToZeroByType(Type_T *ptr, Number_T count = 1U) noexcept {
 #if defined(__GNUC__) || defined(__clang__)
         typedef SizeT64 __attribute__((__may_alias__)) SizeT64Alias;
         typedef SizeT32 __attribute__((__may_alias__)) SizeT32Alias;
@@ -176,40 +176,40 @@ struct MemoryUtils {
         constexpr bool IS_ALIGNED4 =
             ((TYPE_ALIGN % alignof(SizeT32Alias)) == 0) && ((TYPE_SIZE % sizeof(SizeT32Alias)) == 0);
 
-        if ((ptr != nullptr) && (size > 0)) {
-            Count_T count  = static_cast<Count_T>(size);
+        if ((ptr != nullptr) && (count > 0)) {
+            Count_T size   = static_cast<Count_T>(count);
             Count_T offset = 0;
 
             if constexpr (QentemConfig::Is64bit && IS_ALIGNED8) {
                 SizeT64Alias      *des64 = reinterpret_cast<SizeT64Alias *>(ptr);
                 const SizeT64Alias value{0};
 
-                count *= (TYPE_SIZE / sizeof(SizeT64Alias));
+                size *= (TYPE_SIZE / sizeof(SizeT64Alias));
 
                 do {
                     des64[offset] = value;
                     ++offset;
-                } while (offset < count);
+                } while (offset < size);
             } else if constexpr (IS_ALIGNED4) {
                 SizeT32Alias      *des32 = reinterpret_cast<SizeT32Alias *>(ptr);
                 const SizeT32Alias value{0};
 
-                count *= (TYPE_SIZE / sizeof(SizeT32Alias));
+                size *= (TYPE_SIZE / sizeof(SizeT32Alias));
 
                 do {
                     des32[offset] = value;
                     ++offset;
-                } while (offset < count);
+                } while (offset < size);
             } else {
                 unsigned char      *des8 = reinterpret_cast<unsigned char *>(ptr);
                 const unsigned char value{0};
 
-                count *= TYPE_SIZE;
+                size *= TYPE_SIZE;
 
                 do {
                     des8[offset] = value;
                     ++offset;
-                } while (offset < count);
+                } while (offset < size);
             }
         }
     }
@@ -218,9 +218,9 @@ struct MemoryUtils {
      * @brief Erases the contents of a memory region using volatile stores.
      *
      * @details
-     * Overwrites the object representations of `size` consecutive elements with
+     * Overwrites the object representations of `count` consecutive elements with
      * zero. The implementation selects 64-bit, 32-bit, or byte-wise volatile
-     * stores according to the target architecture and the size and alignment
+     * stores according to the target architecture and the count and alignment
      * requirements of `Type_T`.
      *
      * Unlike ordinary memory clearing, the stores are performed through volatile
@@ -236,11 +236,11 @@ struct MemoryUtils {
      * @tparam Number_T The integer type used to specify the number of elements.
      *
      * @param ptr  Pointer to the writable memory region to erase.
-     * @param size Number of elements to erase, not the number of bytes.
+     * @param count Number of elements to erase, not the number of bytes.
      *
-     * @pre `ptr` must reference writable storage sufficient for `size` elements.
+     * @pre `ptr` must reference writable storage sufficient for `count` elements.
      * @pre The element count and resulting byte count must fit in the internal
-     *      size type.
+     *      count type.
      *
      * @warning The erased object representations must not subsequently be used
      *          as valid values unless their representation permits it.
@@ -257,7 +257,7 @@ struct MemoryUtils {
      * @return This function does not return a value.
      */
     template <typename Type_T, typename Number_T>
-    QENTEM_NOINLINE static void SecureErase(Type_T *ptr, Number_T size) noexcept {
+    QENTEM_INLINE static void SecureErase(Type_T *ptr, Number_T count) noexcept {
 #if defined(__GNUC__) || defined(__clang__)
         typedef SizeT64 __attribute__((__may_alias__)) SizeT64Alias;
         typedef SizeT32 __attribute__((__may_alias__)) SizeT32Alias;
@@ -277,40 +277,40 @@ struct MemoryUtils {
         constexpr bool IS_ALIGNED4 =
             ((TYPE_ALIGN % alignof(SizeT32Alias)) == 0) && ((TYPE_SIZE % sizeof(SizeT32Alias)) == 0);
 
-        if ((ptr != nullptr) && (size > 0)) {
-            Count_T count  = static_cast<Count_T>(size);
+        if ((ptr != nullptr) && (count > 0)) {
+            Count_T size   = static_cast<Count_T>(count);
             Count_T offset = 0;
 
             if constexpr (QentemConfig::Is64bit && IS_ALIGNED8) {
                 volatile SizeT64Alias *des64 = reinterpret_cast<volatile SizeT64Alias *>(ptr);
                 const SizeT64Alias     value{0};
 
-                count *= (TYPE_SIZE / sizeof(SizeT64Alias));
+                size *= (TYPE_SIZE / sizeof(SizeT64Alias));
 
                 do {
                     des64[offset] = value;
                     ++offset;
-                } while (offset < count);
+                } while (offset < size);
             } else if constexpr (IS_ALIGNED4) {
                 volatile SizeT32Alias *des32 = reinterpret_cast<volatile SizeT32Alias *>(ptr);
                 const SizeT32Alias     value{0};
 
-                count *= (TYPE_SIZE / sizeof(SizeT32Alias));
+                size *= (TYPE_SIZE / sizeof(SizeT32Alias));
 
                 do {
                     des32[offset] = value;
                     ++offset;
-                } while (offset < count);
+                } while (offset < size);
             } else {
                 volatile unsigned char *des8 = reinterpret_cast<volatile unsigned char *>(ptr);
                 const unsigned char     value{0};
 
-                count *= TYPE_SIZE;
+                size *= TYPE_SIZE;
 
                 do {
                     des8[offset] = value;
                     ++offset;
-                } while (offset < count);
+                } while (offset < size);
             }
         }
     }
@@ -319,7 +319,7 @@ struct MemoryUtils {
      * @brief Sets the contents of a memory region to a specified value using volatile stores.
      *
      * @details
-     * Assigns the specified `value` to each of `size` consecutive elements.
+     * Assigns the specified `value` to each of `count` consecutive elements.
      * The assignments are performed through a volatile-qualified pointer to
      * discourage the compiler from eliminating the stores as dead stores.
      *
@@ -382,7 +382,7 @@ struct MemoryUtils {
      * @brief Assigns the same value to multiple consecutive elements.
      *
      * @details
-     * Assigns `value` to each of the `size` consecutive elements in the memory
+     * Assigns `value` to each of the `count` consecutive elements in the memory
      * region. The assignment is performed using the element's assignment
      * operator, preserving its normal type-specific assignment behavior.
      *
@@ -395,9 +395,9 @@ struct MemoryUtils {
      *
      * @param ptr   Pointer to the writable array of elements.
      * @param value Value assigned to every element.
-     * @param size  Number of elements to assign.
+     * @param count  Number of elements to assign.
      *
-     * @pre `ptr` must reference writable storage containing at least `size`
+     * @pre `ptr` must reference writable storage containing at least `count`
      *      existing elements.
      * @pre `Type_T` must be assignable from `Value_T`.
      *
@@ -406,14 +406,14 @@ struct MemoryUtils {
      * @return This function does not return a value.
      */
     template <typename Type_T, typename Value_T, typename Number_T = SizeT32>
-    QENTEM_INLINE static void SetToValue(Type_T *ptr, Value_T &&value, SizeT size = 1U) noexcept {
-        if ((ptr != nullptr) && (size > 0)) {
+    QENTEM_INLINE static void SetToValue(Type_T *ptr, Value_T &&value, SizeT count = 1U) noexcept {
+        if ((ptr != nullptr) && (count > 0)) {
             Number_T offset = 0;
 
             do {
                 ptr[offset] = QUtility::Forward<Value_T>(value);
                 ++offset;
-            } while (offset != size);
+            } while (offset != count);
         }
     }
     /////////////////////////////////////////////////////////////////////
