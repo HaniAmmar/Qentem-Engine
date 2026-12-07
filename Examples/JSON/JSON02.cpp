@@ -10,6 +10,10 @@ c++ -g ./Examples/JSON/JSON02.cpp -I ./Include -o ./Build/QTest.bin
 ./Build/QTest.bin
 */
 
+// Note: Stringify() outputs compact JSON without unnecessary whitespace.
+// The JSON output shown in this example is formatted
+// with indentation and line breaks for readability only.
+
 int main() {
     StringStream<char> ss;
 

@@ -11,6 +11,10 @@ c++ -g ./Examples/JSON/JSON01.cpp -I ./Include -o ./Build/QTest.bin
 ./Build/QTest.bin
 */
 
+// Note: Stringify() outputs compact JSON without unnecessary whitespace.
+// The JSON output shown in this example is formatted
+// with indentation and line breaks for readability only.
+
 int main() {
     Value abc = JSON::Parse(R"(["A","B","C"])");
 
@@ -29,7 +33,7 @@ int main() {
     // Unpack all the values and merge them into v_arr.
     v_arr.Merge(JSON::Parse(R"([100,200,300])"));
 
-    QConsole::Print(v_arr.Stringify(), '\n');
+    QConsole::Print(v_arr, '\n'); // or  QConsole::Print(v_arr.Stringify(), '\n');
     /* Output:
         [
             "text",
@@ -64,7 +68,7 @@ int main() {
     // Replace any value with the same key, or add it if it does not exist.
     v_obj += JSON::Parse(R"({"key0": "text", "key4": true, "key5": 500, "key7": [1,2,3,4], "key8": null})");
 
-    QConsole::Print(v_obj.Stringify(), '\n');
+    QConsole::Print(v_obj, '\n');
     /* Output:
        {
             "key0": "text",
@@ -104,12 +108,12 @@ int main() {
 
     v_arr.Sort(); // Ascending
 
-    QConsole::Print(v_arr.Stringify(), '\n');
+    QConsole::Print(v_arr, '\n');
     // Output: [1,2,3,4,5,6,7]
 
     v_arr.Sort(false); // Descending
 
-    QConsole::Print(v_arr.Stringify(), '\n');
+    QConsole::Print(v_arr, '\n');
     // Output: [7,6,5,4,3,2,1]
 
     ///////////////////////////////////////////
@@ -129,7 +133,7 @@ int main() {
     Value v_arr2;
     if (v_arr.GroupBy(v_arr2, "year")) {
         v_arr2.Sort();
-        QConsole::Print(v_arr.Stringify(), '\n');
+        QConsole::Print(v_arr, '\n');
     }
 
     /* Output:
