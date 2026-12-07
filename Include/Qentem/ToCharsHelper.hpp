@@ -33,7 +33,7 @@ struct ToCharsHelper {
     template <typename Stream_T, typename Value_T>
     struct Writer;
 
-    template <typename Dummy_T>
+    template <typename Char_T, typename = void>
     struct IsCharRange {
         static constexpr bool Value = false;
     };
@@ -293,33 +293,33 @@ struct ToCharsHelper {
         }
     };
 
-    template <>
-    struct IsCharRange<char> {
+    template <typename Dummy_T>
+    struct IsCharRange<char, Dummy_T> {
         static constexpr bool Value = true;
     };
 
-    template <>
-    struct IsCharRange<unsigned char> {
+    template <typename Dummy_T>
+    struct IsCharRange<unsigned char, Dummy_T> {
         static constexpr bool Value = true;
     };
 
-    template <>
-    struct IsCharRange<signed char> {
+    template <typename Dummy_T>
+    struct IsCharRange<signed char, Dummy_T> {
         static constexpr bool Value = true;
     };
 
-    template <>
-    struct IsCharRange<char16_t> {
+    template <typename Dummy_T>
+    struct IsCharRange<char16_t, Dummy_T> {
         static constexpr bool Value = true;
     };
 
-    template <>
-    struct IsCharRange<char32_t> {
+    template <typename Dummy_T>
+    struct IsCharRange<char32_t, Dummy_T> {
         static constexpr bool Value = true;
     };
 
-    template <>
-    struct IsCharRange<wchar_t> {
+    template <typename Dummy_T>
+    struct IsCharRange<wchar_t, Dummy_T> {
         static constexpr bool Value = true;
     };
 
