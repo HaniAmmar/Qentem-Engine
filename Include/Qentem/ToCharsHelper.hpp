@@ -27,105 +27,83 @@
 namespace Qentem {
 
 struct ToCharsHelper {
+    ToCharsHelper() noexcept  = default;
+    ~ToCharsHelper() noexcept = default;
+
     template <typename Stream_T, typename Value_T>
     struct Writer;
 
-    template <typename Stream_T, typename Value_T>
-    struct CharConverter_T;
-
-    // UTF-16 / UTF-32 element types. (Partial specializations, because explicit ones are not allowed at class scope.)
-    template <typename Char_T, typename = void>
-    struct IsWideChar {
+    template <typename Dummy_T>
+    struct IsCharRange {
         static constexpr bool Value = false;
     };
 
-    template <typename Dummy_T>
-    struct IsWideChar<char16_t, Dummy_T> {
-        static constexpr bool Value = true;
-    };
-
-    template <typename Dummy_T>
-    struct IsWideChar<char32_t, Dummy_T> {
-        static constexpr bool Value = true;
-    };
-
-    template <typename Dummy_T>
-    struct IsWideChar<wchar_t, Dummy_T> {
-        static constexpr bool Value = true;
-    };
-
-    static void SetFloatFormat(SizeT32               precision,
-                               Digit::RealFormatType type = Digit::RealFormatType::SemiFixed) noexcept {
-        nnumber_format_ = Digit::RealFormatInfo{precision, type};
+    void SetFloatFormat(SizeT32 precision, Digit::RealFormatType type = Digit::RealFormatType::SemiFixed) noexcept {
+        number_format_ = Digit::RealFormatInfo{precision, type};
     }
 
-    static void ResetFloatFormat() noexcept {
-        nnumber_format_ = Digit::RealFormatInfo{2U, Digit::RealFormatType::SemiFixed};
+    void ResetFloatFormat() noexcept {
+        number_format_ = Digit::RealFormatInfo{2U, Digit::RealFormatType::SemiFixed};
     }
 
     template <typename Stream_T, typename... Values_T>
-    static void Write(Stream_T &stream, const Values_T &...values) {
-        (Writer<Stream_T, typename QTraits::Decay<Values_T>::Type>::Write(stream, values), ...);
+    void Write(Stream_T &stream, const Values_T &...values) {
+        (Writer<Stream_T, typename QTraits::Decay<Values_T>::Type>::Write(stream, number_format_, values), ...);
     }
 
     template <typename Stream_T, typename Value_T>
     struct Writer {
-        static void Write(Stream_T &stream, const Value_T &value) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const Value_T &value) {
             using Char_T = typename QTraits::Decay<decltype(value.begin())>::Type;
 
-            if constexpr (IsWideChar<Char_T>::Value) {
-                // UTF-16 / UTF-32 text: surrogate pairs and invalid values are handled in one place.
+            if constexpr (IsCharRange<Char_T>::Value) {
                 Unicode::ToUTF<char>(stream, value.begin(), value.end());
             } else {
-                using CharConverter = CharConverter_T<Stream_T, Char_T>;
-
-                for (const auto &v : value) {
-                    CharConverter::Convert(stream, v);
-                }
+                stream << value;
             }
         }
 
-        static void Write(Stream_T &stream, const Value_T *value) {
-            Writer<Stream_T, void>::Write(stream, value);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const Value_T *value) {
+            Writer<Stream_T, void>::Write(stream, format, value);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, NullType> {
-        static void Write(Stream_T &stream, NullType) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, NullType) {
             stream.Write("null", SizeT{4});
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, bool> {
-        static void Write(Stream_T &stream, bool b) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, bool b) {
             b ? stream.Write("true", SizeT{4}) : stream.Write("false", SizeT{5});
         }
 
-        static void Write(Stream_T &stream, const bool *b) {
-            Writer<Stream_T, void>::Write(stream, b);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const bool *b) {
+            Writer<Stream_T, void>::Write(stream, format, b);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, char> {
-        static void Write(Stream_T &stream, char ch) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, char ch) {
             stream.Write(ch);
         }
 
-        static void Write(Stream_T &stream, const char *str) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const char *str) {
             stream.Write(str, StringUtils::Count<char>(str));
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, signed char> {
-        static void Write(Stream_T &stream, signed char ch) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, signed char ch) {
             stream.Write(ch);
         }
 
-        static void Write(Stream_T &stream, const signed char *str) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const signed char *str) {
             const char *ch_ptr = reinterpret_cast<const char *>(str);
             stream.Write(ch_ptr, StringUtils::Count<char>(ch_ptr));
         }
@@ -133,11 +111,11 @@ struct ToCharsHelper {
 
     template <typename Stream_T>
     struct Writer<Stream_T, unsigned char> {
-        static void Write(Stream_T &stream, unsigned char ch) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, unsigned char ch) {
             stream.Write(static_cast<char>(ch));
         }
 
-        static void Write(Stream_T &stream, const unsigned char *str) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const unsigned char *str) {
             const char *ch_ptr = reinterpret_cast<const char *>(str);
             stream.Write(ch_ptr, StringUtils::Count<char>(ch_ptr));
         }
@@ -145,7 +123,7 @@ struct ToCharsHelper {
 
     template <typename Stream_T>
     struct Writer<Stream_T, char16_t> {
-        static void Write(Stream_T &stream, char16_t ch) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, char16_t ch) {
             SizeT32 unicode = static_cast<SizeT32>(ch);
 
             if (Unicode::IsHighSurrogate(unicode)) {
@@ -169,36 +147,36 @@ struct ToCharsHelper {
             Unicode::ToUTF<char>(stream, unicode);
         }
 
-        static void Write(Stream_T &stream, const char16_t *str) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const char16_t *str) {
             Unicode::ToUTF<char>(stream, str, (str + StringUtils::Count(str)));
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, char32_t> {
-        static void Write(Stream_T &stream, char32_t ch) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, char32_t ch) {
             Unicode::ToUTF<char>(stream, ch);
         }
 
-        static void Write(Stream_T &stream, const char32_t *str) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const char32_t *str) {
             Unicode::ToUTF<char>(stream, str, (str + StringUtils::Count(str)));
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, wchar_t> {
-        static void Write(Stream_T &stream, wchar_t ch) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, wchar_t ch) {
             Unicode::ToUTF<char>(stream, static_cast<SizeT32>(ch));
         }
 
-        static void Write(Stream_T &stream, const wchar_t *str) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const wchar_t *str) {
             Unicode::ToUTF<char>(stream, str, (str + StringUtils::Count(str)));
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, void> {
-        static void Write(Stream_T &stream, const void *ptr) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const void *ptr) {
             static constexpr SizeT32 TOTAL_LENGTH{sizeof(void *) * 2U};
             stream.Write("0x", SizeT{2});
             Digit::NumberToHex(stream.Buffer(SizeT{TOTAL_LENGTH}), reinterpret_cast<SystemLong>(ptr));
@@ -207,157 +185,145 @@ struct ToCharsHelper {
 
     template <typename Stream_T>
     struct Writer<Stream_T, short> {
-        static void Write(Stream_T &stream, short number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, short number) {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const short int *number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const short int *number) {
             Writer<Stream_T, void>::Write(stream, number);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, unsigned short> {
-        static void Write(Stream_T &stream, unsigned short number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, unsigned short number) {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const unsigned short *number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const unsigned short *number) {
             Writer<Stream_T, void>::Write(stream, number);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, int> {
-        static void Write(Stream_T &stream, int number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, int number) {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const int *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const int *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, unsigned int> {
-        static void Write(Stream_T &stream, unsigned int number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, unsigned int number) {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const unsigned int *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const unsigned int *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, long> {
-        static void Write(Stream_T &stream, long number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, long number) {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const long *number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const long *number) {
             Writer<Stream_T, void>::Write(stream, number);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, unsigned long> {
-        static void Write(Stream_T &stream, unsigned long number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, unsigned long number) {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const unsigned long *number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const unsigned long *number) {
             Writer<Stream_T, void>::Write(stream, number);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, long long> {
-        static void Write(Stream_T &stream, long long number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, long long number) {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const long long *number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const long long *number) {
             Writer<Stream_T, void>::Write(stream, number);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, unsigned long long> {
-        static void Write(Stream_T &stream, unsigned long long number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, unsigned long long number) {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const unsigned long long *number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const unsigned long long *number) {
             Writer<Stream_T, void>::Write(stream, number);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, float> {
-        static void Write(Stream_T &stream, float number) {
-            Digit::NumberToString(stream, number, nnumber_format_);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, float number) {
+            Digit::NumberToString(stream, number, format);
         }
 
-        static void Write(Stream_T &stream, const float *number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const float *number) {
             Writer<Stream_T, void>::Write(stream, number);
         }
     };
 
     template <typename Stream_T>
     struct Writer<Stream_T, double> {
-        static void Write(Stream_T &stream, double number) {
-            Digit::NumberToString(stream, number, nnumber_format_);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, double number) {
+            Digit::NumberToString(stream, number, format);
         }
 
-        static void Write(Stream_T &stream, const double *number) {
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const double *number) {
             Writer<Stream_T, void>::Write(stream, number);
         }
     };
 
-    template <typename Stream_T, typename Value_T>
-    struct CharConverter_T {
-        static void Convert(Stream_T &stream, Value_T ch) {
-            stream << ch;
-        }
+    template <>
+    struct IsCharRange<char> {
+        static constexpr bool Value = true;
     };
 
-    template <typename Stream_T>
-    struct CharConverter_T<Stream_T, char> {
-        static void Convert(Stream_T &stream, char ch) {
-            stream.Write(ch);
-        }
+    template <>
+    struct IsCharRange<unsigned char> {
+        static constexpr bool Value = true;
     };
 
-    template <typename Stream_T>
-    struct CharConverter_T<Stream_T, unsigned char> {
-        static void Convert(Stream_T &stream, unsigned char ch) {
-            stream.Write(static_cast<char>(ch));
-        }
+    template <>
+    struct IsCharRange<signed char> {
+        static constexpr bool Value = true;
     };
 
-    template <typename Stream_T>
-    struct CharConverter_T<Stream_T, char16_t> {
-        static void Convert(Stream_T &stream, char16_t ch) {
-            Unicode::ToUTF<char>(static_cast<SizeT32>(ch), stream);
-        }
+    template <>
+    struct IsCharRange<char16_t> {
+        static constexpr bool Value = true;
     };
 
-    template <typename Stream_T>
-    struct CharConverter_T<Stream_T, char32_t> {
-        static void Convert(Stream_T &stream, char32_t ch) {
-            Unicode::ToUTF<char>(ch, stream);
-        }
+    template <>
+    struct IsCharRange<char32_t> {
+        static constexpr bool Value = true;
     };
 
-    template <typename Stream_T>
-    struct CharConverter_T<Stream_T, wchar_t> {
-        static void Convert(Stream_T &stream, wchar_t ch) {
-            Unicode::ToUTF<char>(static_cast<SizeT32>(ch), stream);
-        }
+    template <>
+    struct IsCharRange<wchar_t> {
+        static constexpr bool Value = true;
     };
 
-    inline static Digit::RealFormatInfo nnumber_format_{2U, Digit::RealFormatType::SemiFixed};
+    Digit::RealFormatInfo number_format_{2U, Digit::RealFormatType::SemiFixed};
 };
 
 } // namespace Qentem

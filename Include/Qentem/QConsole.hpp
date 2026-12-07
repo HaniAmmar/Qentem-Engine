@@ -39,12 +39,7 @@
 namespace Qentem {
 
 struct QConsole {
-    QConsole()                            = delete;
-    ~QConsole()                           = delete;
-    QConsole(QConsole &&)                 = delete;
-    QConsole(const QConsole &)            = delete;
-    QConsole &operator=(QConsole &&)      = delete;
-    QConsole &operator=(const QConsole &) = delete;
+    QConsole() = delete;
 
     enum struct Color : SizeT8 { TitleColor, ErrorColor, PassColor, EndColor };
 
@@ -71,7 +66,7 @@ struct QConsole {
 
     template <typename... Values_T>
     QENTEM_NOINLINE static void Print(const Values_T &...values) {
-        ToCharsHelper::Write(buffer_, values...);
+        to_char_h_.Write(buffer_, values...);
 
         if (IsOutputEnabled() && (buffer_.Length() >= SizeT{512})) {
             flush();
@@ -124,11 +119,14 @@ struct QConsole {
         return enable_output_;
     }
 
-    // QENTEM_NOINLINE static void SetDoubleFormat() noexcept {
-    // }
+    static void SetFloatFormat(SizeT32               precision,
+                               Digit::RealFormatType type = Digit::RealFormatType::SemiFixed) noexcept {
+        to_char_h_.SetFloatFormat(precision, type);
+    }
 
-    // QENTEM_NOINLINE static void ResetDoubleFormat() noexcept {
-    // }
+    static void ResetFloatFormat() noexcept {
+        to_char_h_.ResetFloatFormat();
+    }
 
     QENTEM_NOINLINE static LiteStream &GetBuffer() noexcept {
         return buffer_;
@@ -200,7 +198,8 @@ struct QConsole {
         }
     };
 
-    inline static LiteStream buffer_{32};
+    inline static ToCharsHelper to_char_h_{};
+    inline static LiteStream    buffer_{32U};
 
     inline static bool enable_output_{true};
     inline static bool is_colored_{true};
