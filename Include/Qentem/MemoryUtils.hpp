@@ -26,6 +26,14 @@ inline QENTEM_INLINE void operator delete(void *, void *, bool) noexcept {
 }
 #endif
 
+#if defined(_MSC_VER)
+#define QENTEM_RESTRICT __restrict
+#elif defined(__GNUC__) || defined(__clang__)
+#define QENTEM_RESTRICT __restrict__
+#else
+#define QENTEM_RESTRICT
+#endif
+
 namespace Qentem {
 
 struct MemoryUtils {
@@ -48,11 +56,14 @@ struct MemoryUtils {
      * @param from Pointer to the readable source memory region.
      * @param count Number of elements to copy, not the number of bytes.
      *
-     * @pre `to` must reference writable storage sufficient for `count` elements.
-     * @pre If `count` is positive, `from` must reference readable storage containing
-     *      at least `count` elements and must satisfy the alignment requirements
-     *      of the selected copying path.
+     * @pre If `count` is positive and `to` is non-null, `to` must reference
+     *      writable storage sufficient for `count` elements.
+     * @pre If a copy is performed, `from` must reference readable storage
+     *      containing at least `count` elements and must satisfy the alignment
+     *      requirements of the selected copying path.
      * @pre The source and destination memory regions must not overlap.
+     *      This is also the non-aliasing contract communicated by
+     *      the `QENTEM_RESTRICT` qualifiers.
      * @pre The element count and resulting byte count must fit in the internal
      *      size type.
      *
@@ -66,7 +77,8 @@ struct MemoryUtils {
      * @return This function does not return a value.
      */
     template <typename Type_T, typename Number_T>
-    QENTEM_INLINE static void CopyTo(Type_T *to, const void *from, Number_T count) noexcept {
+    QENTEM_INLINE static void CopyTo(Type_T *QENTEM_RESTRICT to, const void *QENTEM_RESTRICT from,
+                                     Number_T count) noexcept {
 #if defined(__GNUC__) || defined(__clang__)
         typedef SizeT64 __attribute__((__may_alias__)) SizeT64Alias;
         typedef SizeT32 __attribute__((__may_alias__)) SizeT32Alias;
