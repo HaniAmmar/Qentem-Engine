@@ -275,10 +275,55 @@ using SystemLongI = SystemIntTypes::NumberTypeI;
 ///////////////////////////////////////////////////////////////
 
 struct QentemConfig {
+    enum struct ArchitectureType : SizeT32 { Unknown, X86_32, X86_64, ARM32, ARM64, RISCV32, RISCV64 };
+
     static constexpr SizeT32 DoublePrecision   = QENTEM_DOUBLE_PRECISION;
     static constexpr SizeT32 TemplatePrecision = QENTEM_TEMPLATE_PRECISION;
     static constexpr SizeT32 PointerSize       = sizeof(void *);
-    static constexpr bool    Is64bit           = (PointerSize == 8U);
+
+    static constexpr bool Is64bit = (PointerSize == 8U);
+
+#if defined(__x86_64__) || defined(__amd64__) || defined(_M_X64)
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::X86_64;
+#elif defined(__i386__) || defined(_M_IX86)
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::X86_32;
+#elif defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64)
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::ARM64;
+#elif defined(__arm__) || defined(_M_ARM)
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::ARM32;
+#elif defined(__riscv) && defined(__riscv_xlen) && (__riscv_xlen == 64)
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::RISCV64;
+#elif defined(__riscv) && defined(__riscv_xlen) && (__riscv_xlen == 32)
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::RISCV32;
+#else
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::Unknown;
+#endif
+
+    static constexpr bool IsX86_64  = (TargetArchitecture == ArchitectureType::X86_64);
+    static constexpr bool IsX86_32  = (TargetArchitecture == ArchitectureType::X86_32);
+    static constexpr bool IsARM64   = (TargetArchitecture == ArchitectureType::ARM64);
+    static constexpr bool IsARM32   = (TargetArchitecture == ArchitectureType::ARM32);
+    static constexpr bool IsRISCV64 = (TargetArchitecture == ArchitectureType::RISCV64);
+    static constexpr bool IsRISCV32 = (TargetArchitecture == ArchitectureType::RISCV32);
+
+    static constexpr const char *ArchitectureName = []() constexpr noexcept {
+        switch (TargetArchitecture) {
+            case ArchitectureType::X86_32:
+                return "x86 (32-bit)";
+            case ArchitectureType::X86_64:
+                return "x86-64";
+            case ArchitectureType::ARM32:
+                return "ARM32";
+            case ArchitectureType::ARM64:
+                return "ARM64 (AArch64)";
+            case ArchitectureType::RISCV32:
+                return "RISC-V (32-bit)";
+            case ArchitectureType::RISCV64:
+                return "RISC-V (64-bit)";
+            default:
+                return "Unknown";
+        }
+    }();
 
     ///////////////////////////////////////////////////////////
     //                  Endianness Detection                 //
