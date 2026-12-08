@@ -292,7 +292,7 @@ struct QentemConfig {
     static constexpr SizeT32 TemplatePrecision = QENTEM_TEMPLATE_PRECISION;
     static constexpr SizeT32 PointerSize       = sizeof(void *);
 
-    static constexpr bool Is64bit = (PointerSize == 8U);
+    static constexpr bool Has64BitPointers = (PointerSize == 8U);
 #if defined(__wasm64__)
     static constexpr ArchitectureType TargetArchitecture = ArchitectureType::WASM64;
 #elif defined(__wasm32__)

@@ -102,7 +102,7 @@ struct MemoryUtils {
             Count_T size   = static_cast<Count_T>(count);
             Count_T offset = 0;
 
-            if constexpr (QentemConfig::Is64bit && IS_ALIGNED8) {
+            if constexpr (QentemConfig::Has64BitPointers && IS_ALIGNED8) {
                 SizeT64Alias       *des64 = reinterpret_cast<SizeT64Alias *>(to);
                 const SizeT64Alias *src64 = static_cast<const SizeT64Alias *>(from);
 
@@ -192,7 +192,7 @@ struct MemoryUtils {
             Count_T size   = static_cast<Count_T>(count);
             Count_T offset = 0;
 
-            if constexpr (QentemConfig::Is64bit && IS_ALIGNED8) {
+            if constexpr (QentemConfig::Has64BitPointers && IS_ALIGNED8) {
                 SizeT64Alias      *des64 = reinterpret_cast<SizeT64Alias *>(ptr);
                 const SizeT64Alias value{0};
 
@@ -293,7 +293,7 @@ struct MemoryUtils {
             Count_T size   = static_cast<Count_T>(count);
             Count_T offset = 0;
 
-            if constexpr (QentemConfig::Is64bit && IS_ALIGNED8) {
+            if constexpr (QentemConfig::Has64BitPointers && IS_ALIGNED8) {
                 volatile SizeT64Alias *des64 = reinterpret_cast<volatile SizeT64Alias *>(ptr);
                 const SizeT64Alias     value{0};
 

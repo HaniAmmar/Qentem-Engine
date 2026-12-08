@@ -170,7 +170,7 @@ struct Platform {
         // 'value' should be bigger than zero.
         constexpr bool is_size_8 = (sizeof(Number_T) == 8U);
 
-        if constexpr (QentemConfig::Is64bit) {
+        if constexpr (QentemConfig::Has64BitPointers) {
             if constexpr (is_size_8) {
                 return static_cast<SizeT32>(__builtin_ctzl(static_cast<unsigned long>(value)));
             }
@@ -209,7 +209,7 @@ struct Platform {
         constexpr SizeT32 size        = ((sizeof(Number_T) * 8U) - 1U);
         constexpr bool    is_size_63b = (size == 63U);
 
-        if constexpr (QentemConfig::Is64bit) {
+        if constexpr (QentemConfig::Has64BitPointers) {
             if constexpr (is_size_63b) {
                 return (size - static_cast<SizeT32>(__builtin_clzl(static_cast<unsigned long>(value))));
             }

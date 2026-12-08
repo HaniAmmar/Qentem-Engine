@@ -2773,7 +2773,7 @@ struct DoubleWidthArithmetic<Number_T, 32U> {
      */
     QENTEM_INLINE static void Divide(Number_T &dividend_high, Number_T &dividend_low, const Number_T divisor,
                                      const SizeT32 initial_shift) noexcept {
-        if constexpr (!QentemConfig::Is64bit) {
+        if constexpr (!QentemConfig::Has64BitPointers) {
             DoubleWidthArithmetic<Number_T, 64>::Divide(dividend_high, dividend_low, divisor, initial_shift);
             return;
         } else {
@@ -2798,7 +2798,7 @@ struct DoubleWidthArithmetic<Number_T, 32U> {
      * Used for multi-limb multiplication.
      */
     QENTEM_INLINE static Number_T Multiply(Number_T &number, const Number_T multiplier) noexcept {
-        if constexpr (!QentemConfig::Is64bit) {
+        if constexpr (!QentemConfig::Has64BitPointers) {
             return DoubleWidthArithmetic<Number_T, 64>::Multiply(number, multiplier);
         } else {
             SizeT64 number64{number};                         // Promote to 64 bits
@@ -2835,7 +2835,7 @@ struct DoubleWidthArithmetic<Number_T, 32U> {
      * @return Upper half of the square result.
      */
     QENTEM_INLINE static Number_T Square(Number_T &number) noexcept {
-        if constexpr (!QentemConfig::Is64bit) {
+        if constexpr (!QentemConfig::Has64BitPointers) {
             return DoubleWidthArithmetic<Number_T, 64>::Square(number);
         } else {
             return Multiply(number, number);
