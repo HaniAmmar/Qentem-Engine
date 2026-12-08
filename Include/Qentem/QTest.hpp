@@ -288,25 +288,23 @@ struct QTest {
     QENTEM_NOINLINE static void PrintInfo(bool template_engine_info = true) {
         QConsole::Print(QConsole::GetColor(QConsole::Color::TitleColor), "Configurations",
                         QConsole::GetColor(QConsole::Color::EndColor), ":\n");
-        if constexpr (QentemConfig::Is64bit) {
-            QConsole::Print("Arch: 64-bit\n");
-        } else {
-            QConsole::Print("Arch: 32-bit\n");
-        }
 
-        QConsole::Print("SizeT: ", sizeof(SizeT), " bytes:\n");
+        QConsole::Print("Architecture: ", QentemConfig::ArchitectureName, '\n');
+        QConsole::Print("Pointer size: ", QentemConfig::PointerSize, " bytes\n");
+        QConsole::Print("SizeT: ", sizeof(SizeT), " bytes\n");
 
         if constexpr (QentemConfig::IsBigEndian) {
             QConsole::Print("Endianness: Big-Endian\n");
         } else {
             QConsole::Print("Endianness: Little-Endian\n");
         }
+
 #if defined(QENTEM_AVX2) && (QENTEM_AVX2 == 1)
-        QConsole::Print("Advanced Vector Extensions: On\n");
+        QConsole::Print("AVX2: On\n");
 #endif
 
 #if defined(QENTEM_SSE2) && (QENTEM_SSE2 == 1)
-        QConsole::Print("Streaming SIMD Extensions 2: On\n");
+        QConsole::Print("SSE2: On\n");
 #endif
 
 #if defined(QENTEM_MSIMD128) && (QENTEM_MSIMD128 == 1)
