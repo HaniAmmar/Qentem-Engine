@@ -282,19 +282,38 @@ static void TestToCharsHelperReals(QTest &test, LiteStream &buffer) {
     buffer.Clear();
 
     // Non-finite values.
-    const volatile double zero = 0.0;
-    const double          inf  = (1.0 / zero);
-    const double          nan  = (zero / zero);
+    QNumber64 q_inf{0x7FF0000000000000ULL};
+    QNumber64 q_nan{0x7FF8000000000000ULL};
 
-    to_char_h_.Write(buffer, inf);
+    to_char_h_.Write(buffer, q_inf.Real);
     test.IsEqual(buffer, "inf", __LINE__);
     buffer.Clear();
 
-    to_char_h_.Write(buffer, -inf);
+    q_inf.Natural = 0xFFF0000000000000ULL;
+
+    to_char_h_.Write(buffer, q_inf.Real);
     test.IsEqual(buffer, "-inf", __LINE__);
     buffer.Clear();
 
-    to_char_h_.Write(buffer, nan);
+    to_char_h_.Write(buffer, q_nan.Real);
+    test.IsEqual(buffer, "nan", __LINE__);
+    buffer.Clear();
+
+    q_inf.Natural = 0xFFF8000000000000ULL;
+
+    to_char_h_.Write(buffer, q_nan.Real);
+    test.IsEqual(buffer, "nan", __LINE__);
+    buffer.Clear();
+
+    q_inf.Natural = 0x7FF0000000000001ULL;
+
+    to_char_h_.Write(buffer, q_nan.Real);
+    test.IsEqual(buffer, "nan", __LINE__);
+    buffer.Clear();
+
+    q_inf.Natural = 0xFFF0000000000001ULL;
+
+    to_char_h_.Write(buffer, q_nan.Real);
     test.IsEqual(buffer, "nan", __LINE__);
     buffer.Clear();
 }

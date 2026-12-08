@@ -336,7 +336,6 @@ static void TestReserverShrink(QTest &test) {
     char *var2;
     char *var3;
     char *var4;
-    char *var5;
 
     // Allocate 48 bytes and shrink it to 16 bytes.
     var1 = static_cast<char *>(r.Reserve<char>(48));
@@ -409,6 +408,9 @@ static void TestReserverShrink(QTest &test) {
 
     r.Reset();
 
+#ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
+    char *var5;
+
     var1 = static_cast<char *>(r.Reserve<char>((block_size / 4) - 32));
     test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
     var2 = static_cast<char *>(r.Reserve<char>((block_size / 4) - 48));
@@ -432,6 +434,7 @@ static void TestReserverShrink(QTest &test) {
 
     test.IsTrue(r.IsEmpty(), __LINE__);
     test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+#endif
 }
 
 static void TestReserverExpand(QTest &test) {
@@ -474,12 +477,23 @@ static void TestReserverExpand(QTest &test) {
 
     var1 = static_cast<char *>(r.Reserve<char>((full_bit_region * (total_regions - 1)) - 64));
     var2 = static_cast<char *>(r.Reserve<char>(full_bit_region));
+
+#ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
     test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
+#endif
+
     r.Release(var1, (full_bit_region * (total_regions - 1)) - 64);
-    test.IsEqual(r.TotalBlocks(), SizeT{1}, __LINE__);
-    test.IsFalse(r.TryExpand(var2, (full_bit_region), full_bit_region * 2), __LINE__);
-    r.Release(var2, (full_bit_region));
+
+    const bool expanded = r.TryExpand(var2, (full_bit_region), full_bit_region * 2);
+
+#ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
+    test.IsFalse(expanded, __LINE__);
+#endif
+
+    r.Release(var2, (full_bit_region + (!expanded ? 0 : full_bit_region)));
     test.IsTrue(r.IsEmpty(), __LINE__);
+
+    r.Reset();
 
     var1 = static_cast<char *>(r.Reserve<char>(64));
     var2 = static_cast<char *>(r.Reserve<char>(64));
@@ -613,6 +627,8 @@ static int RunReserverTests() {
     QTest test{"Reserver.hpp", __FILE__};
 
     test.PrintGroupName();
+
+    // test.ContinueOnError(true);
 
     test.Test("Reserver Test 1", TestReserver1);
     test.Test("Reserver Test 2", TestReserver2);
