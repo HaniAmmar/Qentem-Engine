@@ -284,17 +284,24 @@ struct QentemConfig {
     //                  Endianness Detection                 //
     ///////////////////////////////////////////////////////////
 
+    // clang-format off
 #ifndef QENTEM_BIG_ENDIAN
-#if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
-#define QENTEM_BIG_ENDIAN 1
+#    if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__)
+#        if (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#            define QENTEM_BIG_ENDIAN 1
+#        else
+#            define QENTEM_BIG_ENDIAN 0
+#        endif
+#    elif defined(_WIN32)
+         // Supported Windows targets use little-endian byte order.
+#        define QENTEM_BIG_ENDIAN 0
+#    else
+#        error "Unable to determine native byte order. Define QENTEM_BIG_ENDIAN."
+#    endif
 #endif
-#endif
+    // clang-format on
 
-#if defined(QENTEM_BIG_ENDIAN) && (QENTEM_BIG_ENDIAN == 1)
-    static constexpr bool IsBigEndian = true;
-#else
-    static constexpr bool IsBigEndian = false;
-#endif
+    static constexpr bool IsBigEndian = (QENTEM_BIG_ENDIAN != 0);
 
     ///////////////////////////////////////////////////////////
     //              Template Engine Behavior                 //
