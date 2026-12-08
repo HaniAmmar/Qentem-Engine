@@ -275,15 +275,31 @@ using SystemLongI = SystemIntTypes::NumberTypeI;
 ///////////////////////////////////////////////////////////////
 
 struct QentemConfig {
-    enum struct ArchitectureType : SizeT32 { Unknown, X86_32, X86_64, ARM32, ARM64, RISCV32, RISCV64 };
+    enum struct ArchitectureType : SizeT32 {
+        Unknown,
+        X86_32,
+        X86_64,
+        ARM32,
+        ARM64,
+        RISCV32,
+        RISCV64,
+        WASM,
+        WASM32,
+        WASM64
+    };
 
     static constexpr SizeT32 DoublePrecision   = QENTEM_DOUBLE_PRECISION;
     static constexpr SizeT32 TemplatePrecision = QENTEM_TEMPLATE_PRECISION;
     static constexpr SizeT32 PointerSize       = sizeof(void *);
 
     static constexpr bool Is64bit = (PointerSize == 8U);
-
-#if defined(__x86_64__) || defined(__amd64__) || defined(_M_X64)
+#if defined(__wasm64__)
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::WASM64;
+#elif defined(__wasm32__)
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::WASM32;
+#elif defined(__wasm__) || defined(__wasm)
+    static constexpr ArchitectureType TargetArchitecture = ArchitectureType::WASM;
+#elif defined(__x86_64__) || defined(__amd64__) || defined(_M_X64)
     static constexpr ArchitectureType TargetArchitecture = ArchitectureType::X86_64;
 #elif defined(__i386__) || defined(_M_IX86)
     static constexpr ArchitectureType TargetArchitecture = ArchitectureType::X86_32;
@@ -306,6 +322,13 @@ struct QentemConfig {
     static constexpr bool IsRISCV64 = (TargetArchitecture == ArchitectureType::RISCV64);
     static constexpr bool IsRISCV32 = (TargetArchitecture == ArchitectureType::RISCV32);
 
+    static constexpr bool IsWASM =
+        (TargetArchitecture == ArchitectureType::WASM || TargetArchitecture == ArchitectureType::WASM32 ||
+         TargetArchitecture == ArchitectureType::WASM64);
+
+    static constexpr bool IsWASM32 = (TargetArchitecture == ArchitectureType::WASM32);
+    static constexpr bool IsWASM64 = (TargetArchitecture == ArchitectureType::WASM64);
+
     static constexpr const char *ArchitectureName = []() constexpr noexcept {
         switch (TargetArchitecture) {
             case ArchitectureType::X86_32:
@@ -320,6 +343,12 @@ struct QentemConfig {
                 return "RISC-V (32-bit)";
             case ArchitectureType::RISCV64:
                 return "RISC-V (64-bit)";
+            case ArchitectureType::WASM:
+                return "WebAssembly";
+            case ArchitectureType::WASM32:
+                return "WebAssembly (32-bit)";
+            case ArchitectureType::WASM64:
+                return "WebAssembly (64-bit)";
             default:
                 return "Unknown";
         }
