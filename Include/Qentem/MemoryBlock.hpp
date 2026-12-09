@@ -193,7 +193,7 @@ struct MemoryBlock {
      *
      * @return Base-2 logarithm of Alignment_T.
      */
-    QENTEM_INLINE static SizeT32 DefaultAlignmentBit() noexcept {
+    QENTEM_INLINE static constexpr SizeT32 DefaultAlignmentBit() noexcept {
         return Platform::FindFirstBitConstexpr(Alignment_T);
     }
 
