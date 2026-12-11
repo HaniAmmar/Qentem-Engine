@@ -13,7 +13,7 @@
 #ifndef QENTEM_STRING_UTILS_H
 #define QENTEM_STRING_UTILS_H
 
-#include "Qentem/QCommon.hpp"
+#include "Qentem/MemoryUtils.hpp"
 
 namespace Qentem {
 
@@ -44,7 +44,8 @@ struct StringUtils {
     }
 
     template <typename Char_T, typename Number_T>
-    QENTEM_INLINE static void Write(Char_T *&to, const Char_T *from, Number_T length) noexcept {
+    QENTEM_INLINE static void Write(Char_T *&QENTEM_RESTRICT to, const Char_T *QENTEM_RESTRICT from,
+                                    Number_T length) noexcept {
         while (length != 0) {
             --length;
             *to = *from;
