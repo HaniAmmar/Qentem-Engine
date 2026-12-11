@@ -26,19 +26,21 @@ namespace Qentem {
 
 // Array memory backend that forwards allocation operations to SystemMemory.
 struct ArrayPageBackend {
-    template <typename Type_T>
-    QENTEM_INLINE static Type_T *Reserve(SizeT &capacity) noexcept {
-        SizeT capacity_bytes = (capacity * sizeof(Type_T));
+    template <typename Type_T, typename Number_T>
+    QENTEM_INLINE static Type_T *Reserve(Number_T &capacity) noexcept {
+        Number_T capacity_bytes = (capacity * sizeof(Type_T));
 
 #ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
         if (capacity_bytes > SystemMemory::GetPageSize()) {
             capacity_bytes = SystemMemory::AlignToPageSize(capacity_bytes);
         } else {
-            capacity_bytes = static_cast<SizeT>(SystemMemory::GetPageSize());
+            capacity_bytes = static_cast<Number_T>(SystemMemory::GetPageSize());
         }
+#else
+        capacity_bytes = QUtility::AlignUp(capacity_bytes, sizeof(SystemLong));
+#endif
 
         capacity = (capacity_bytes / sizeof(Type_T));
-#endif
 
         return static_cast<Type_T *>(SystemMemory::Reserve(static_cast<SystemLong>(capacity_bytes)));
     }

@@ -42,7 +42,7 @@ namespace Qentem {
  */
 struct LiteHListReserverBackend {
     template <typename Type_T, typename Number_T>
-    QENTEM_INLINE static Type_T *Reserve(Number_T &capacity) noexcept {
+    QENTEM_INLINE static void Reserve(Type_T *&storage, Number_T &capacity) noexcept {
         Number_T capacity_bytes = (capacity * sizeof(Type_T));
 
 #ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
@@ -51,11 +51,13 @@ struct LiteHListReserverBackend {
         } else {
             capacity_bytes = static_cast<Number_T>(SystemMemory::GetPageSize());
         }
-
-        capacity = (capacity_bytes / sizeof(Type_T));
+#else
+        capacity_bytes = QUtility::AlignUp(capacity_bytes, sizeof(SystemLong));
 #endif
 
-        return static_cast<Type_T *>(SystemMemory::Reserve(capacity_bytes));
+        capacity = (capacity_bytes / sizeof(Type_T));
+
+        storage = static_cast<Type_T *>(SystemMemory::Reserve(capacity_bytes));
     }
 
     template <typename Type_T, typename Number_T>
@@ -111,6 +113,11 @@ struct LiteHListReserverBackend {
 #endif
         return false;
     }
+
+    template <typename Type_T>
+    struct Data {
+        Type_T *storage_{nullptr};
+    };
 };
 
 /**

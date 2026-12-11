@@ -25,24 +25,25 @@
 
 #include "Qentem/StringStreamBase.hpp"
 #include "Qentem/SystemMemory.hpp"
-#include "Qentem/Platform.hpp"
 
 namespace Qentem {
 // Page-backed memory provider for StringStreamBase.
 struct StringStreamPageBackend {
-    template <typename Char_T>
-    QENTEM_INLINE static Char_T *Reserve(SizeT &capacity) noexcept {
-        SizeT capacity_bytes = (capacity * sizeof(Char_T));
+    template <typename Char_T, typename Number_T>
+    QENTEM_INLINE static Char_T *Reserve(Number_T &capacity) noexcept {
+        Number_T capacity_bytes = (capacity * sizeof(Char_T));
 
 #ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
         if (capacity_bytes > SystemMemory::GetPageSize()) {
             capacity_bytes = SystemMemory::AlignToPageSize(capacity_bytes);
         } else {
-            capacity_bytes = static_cast<SizeT>(SystemMemory::GetPageSize());
+            capacity_bytes = static_cast<Number_T>(SystemMemory::GetPageSize());
         }
+#else
+        capacity_bytes = QUtility::AlignUp(capacity_bytes, sizeof(SystemLong));
+#endif
 
         capacity = (capacity_bytes / sizeof(Char_T));
-#endif
 
         return static_cast<Char_T *>(SystemMemory::Reserve(static_cast<SystemLong>(capacity_bytes)));
     }

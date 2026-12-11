@@ -52,9 +52,11 @@ struct LiteHArrayReserverBackend {
         } else {
             capacity_bytes = static_cast<Number_T>(SystemMemory::GetPageSize());
         }
+#else
+        capacity_bytes = QUtility::AlignUp(capacity_bytes, sizeof(SystemLong));
+#endif
 
         capacity = (capacity_bytes / sizeof(Type_T));
-#endif
 
         storage = static_cast<Type_T *>(SystemMemory::Reserve(capacity_bytes));
     }
