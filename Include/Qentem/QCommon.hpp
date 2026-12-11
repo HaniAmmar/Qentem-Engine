@@ -13,8 +13,6 @@
 #ifndef QENTEM_COMMON_H
 #define QENTEM_COMMON_H
 
-#include "Qentem/QUtility.hpp"
-
 namespace Qentem {
 
 ///////////////////////////////////////////////////////////////
@@ -427,6 +425,37 @@ struct QentemConfig {
 #if defined(QENTEM_ENABLE_BFLOAT_16)
 using BFloatT16 = decltype(0.0BF16); // bfloat16_t, requires C++23
 #endif
+
+///////////////////////////////////////////////////////////////
+//               Compiler attribute Macros                   //
+///////////////////////////////////////////////////////////////
+// clang-format off
+#ifdef QENTEM_DEBUG
+    #define QENTEM_INLINE
+
+    #ifdef _MSC_VER
+        #define QENTEM_NOINLINE
+        #define QENTEM_FORCE_INLINE __forceinline
+        #define QENTEM_MAYBE_UNUSED
+    #else
+        #define QENTEM_NOINLINE __attribute__((noinline))
+        #define QENTEM_FORCE_INLINE __attribute__((always_inline))
+        #define QENTEM_MAYBE_UNUSED __attribute__((unused))
+    #endif
+#else
+    #ifdef _MSC_VER
+        #define QENTEM_NOINLINE __declspec(noinline)
+        #define QENTEM_INLINE __forceinline
+        #define QENTEM_FORCE_INLINE __forceinline
+        #define QENTEM_MAYBE_UNUSED
+    #else
+        #define QENTEM_NOINLINE __attribute__((noinline))
+        #define QENTEM_INLINE __attribute__((always_inline))
+        #define QENTEM_FORCE_INLINE __attribute__((always_inline))
+        #define QENTEM_MAYBE_UNUSED __attribute__((unused))
+    #endif
+#endif
+// clang-format on
 
 } // namespace Qentem
 

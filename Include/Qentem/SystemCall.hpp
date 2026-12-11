@@ -19,7 +19,7 @@
 
 #if defined(__linux__)
 
-#include "Qentem/QCommon.hpp"
+#include "Qentem/QUtility.hpp"
 
 #include <linux/unistd.h>
 #include <linux/errno.h>

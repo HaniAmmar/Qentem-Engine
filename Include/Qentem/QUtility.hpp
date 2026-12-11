@@ -18,37 +18,7 @@
 #define QENTEM_UTILITY_H
 
 #include "Qentem/QTraits.hpp"
-
-///////////////////////////////////////////////////////////////
-//               Compiler Intrinsic Macros                   //
-///////////////////////////////////////////////////////////////
-// clang-format off
-#ifdef QENTEM_DEBUG
-    #define QENTEM_INLINE
-
-    #ifdef _MSC_VER
-        #define QENTEM_NOINLINE
-        #define QENTEM_FORCE_INLINE __forceinline
-        #define QENTEM_MAYBE_UNUSED
-    #else
-        #define QENTEM_NOINLINE __attribute__((noinline))
-        #define QENTEM_FORCE_INLINE __attribute__((always_inline))
-        #define QENTEM_MAYBE_UNUSED __attribute__((unused))
-    #endif
-#else
-    #ifdef _MSC_VER
-        #define QENTEM_NOINLINE __declspec(noinline)
-        #define QENTEM_INLINE __forceinline
-        #define QENTEM_FORCE_INLINE __forceinline
-        #define QENTEM_MAYBE_UNUSED
-    #else
-        #define QENTEM_NOINLINE __attribute__((noinline))
-        #define QENTEM_INLINE __attribute__((always_inline))
-        #define QENTEM_FORCE_INLINE __attribute__((always_inline))
-        #define QENTEM_MAYBE_UNUSED __attribute__((unused))
-    #endif
-#endif
-// clang-format on
+#include "Qentem/Platform.hpp"
 
 namespace Qentem {
 
