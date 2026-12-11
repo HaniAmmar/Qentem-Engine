@@ -250,7 +250,7 @@ struct StringUtils {
         SizeT    offset{0};
 
         while (offset < length) {
-            hash += static_cast<Number_T>(base * offset * static_cast<Number_T>(str[offset]));
+            hash += static_cast<Number_T>((base * (offset + Number_T{1})) * static_cast<Number_T>(str[offset]));
             base += offset;
             hash *= (length ^ offset);
             base += offset;
