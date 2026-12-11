@@ -429,7 +429,7 @@ struct Deque {
      * and returns any surplus memory.
      */
     void Compress() {
-        const SizeT n_size = MemoryUtils::AlignToPow2(Size());
+        const SizeT n_size = QUtility::AlignToPow2(Size());
 
         if (n_size < Capacity()) {
             Resize(n_size);
@@ -569,7 +569,7 @@ struct Deque {
      * @param capacity Minimum number of elements to support.
      */
     void reserve(SizeT capacity) {
-        setCapacity(MemoryUtils::AlignToPow2(capacity));
+        setCapacity(QUtility::AlignToPow2(capacity));
         setStorage(Reserver::Reserve<Type_T>(static_cast<SystemLong>(Capacity())));
         setPopCount(0);
     }

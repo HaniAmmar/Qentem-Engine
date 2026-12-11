@@ -165,7 +165,7 @@ struct HashTable {
      */
     QENTEM_INLINE explicit HashTable(NumberT capacity) {
         if (capacity != 0) {
-            capacity = MemoryUtils::AlignToPow2(capacity);
+            capacity = QUtility::AlignToPow2(capacity);
             reserve(capacity);
         }
     }
@@ -197,7 +197,7 @@ struct HashTable {
             const HItem_T *src_item = src.First();
             const HItem_T *src_end  = (src_item + src.Size());
 
-            NumberT capacity = MemoryUtils::AlignToPow2(src.Size());
+            NumberT capacity = QUtility::AlignToPow2(src.Size());
             MemoryProvider_T::template Reserve<HItem_T>(data_.storage_, capacity);
             setCapacity(capacity); // Record new capacity
 
@@ -311,7 +311,7 @@ struct HashTable {
                 const HItem_T *src_item = src.First();
                 const HItem_T *src_end  = (src_item + src.Size());
 
-                reserve(MemoryUtils::AlignToPow2(src.Size()));
+                reserve(QUtility::AlignToPow2(src.Size()));
 
                 HItem_T *new_item = Storage();
                 NumberT  index{0};
@@ -648,7 +648,7 @@ struct HashTable {
     void Reserve(NumberT capacity) {
         if (capacity != 0) {
             Clear();
-            capacity = MemoryUtils::AlignToPow2(capacity);
+            capacity = QUtility::AlignToPow2(capacity);
 
             if (capacity > Capacity()) {
                 release(Storage(), Capacity());
@@ -676,7 +676,7 @@ struct HashTable {
         if (new_capacity != 0) {
             if (new_capacity < Capacity()) {
                 const NumberT old_capacity = Capacity();
-                NumberT       capacity     = MemoryUtils::AlignToPow2(new_capacity);
+                NumberT       capacity     = QUtility::AlignToPow2(new_capacity);
 
                 if (Size() > new_capacity) {
                     // Shrink: Destruct of elements outside new bounds
@@ -787,7 +787,7 @@ struct HashTable {
 
         if (Size() != 0) {
             const NumberT old_capacity = Capacity();
-            NumberT       new_capacity = MemoryUtils::AlignToPow2(Size());
+            NumberT       new_capacity = QUtility::AlignToPow2(Size());
 
             if ((old_size != new_capacity) && shrink(Storage(), old_capacity, new_capacity)) {
                 setCapacity(new_capacity);
@@ -818,7 +818,7 @@ struct HashTable {
     void RemoveExcessStorage() noexcept {
         if (Size() != 0) {
             const NumberT old_capacity = Capacity();
-            NumberT       new_capacity = MemoryUtils::AlignToPow2(Size());
+            NumberT       new_capacity = QUtility::AlignToPow2(Size());
 
             if ((new_capacity != old_capacity) && shrink(Storage(), old_capacity, new_capacity)) {
                 setCapacity(new_capacity);
@@ -1556,7 +1556,7 @@ struct HashTable {
      */
     QENTEM_NOINLINE void expand(NumberT new_capacity) {
         HItem_T *storage = Storage();
-        new_capacity     = MemoryUtils::AlignToPow2(new_capacity);
+        new_capacity     = QUtility::AlignToPow2(new_capacity);
 
         if (tryExpand(storage, Capacity(), new_capacity)) {
             setCapacity(new_capacity);

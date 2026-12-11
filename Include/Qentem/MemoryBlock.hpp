@@ -20,7 +20,6 @@
 #define QENTEM_MEMORY_BLOCK_HPP
 
 #include "Qentem/SystemMemory.hpp"
-#include "Qentem/Platform.hpp"
 
 #ifdef QENTEM_ENABLE_MEMORY_RECORD
 #include "Qentem/MemoryRecord.hpp"
