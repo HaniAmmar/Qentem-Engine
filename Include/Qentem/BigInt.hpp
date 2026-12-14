@@ -2993,13 +2993,17 @@ struct DoubleWidthArithmetic<Number_T, 64U> {
         // If adding the carried remainder overflows, adjust both the
         // remainder and quotient accordingly.
         if (original_dividend_high > dividend_high) {
-            dividend_high += ((OVERFLOW_DIVIDEND % (divisor >> 1U)) << 1U);
+            // The remainder addition overflowed 64 bits, which is only possible when
+            // divisor > 2^63. The actual remainder is dividend_high + 2^64 - divisor.
+            // Subtracting divisor with unsigned wraparound produces the correct remainder.
+            // Increment the quotient to account for the additional divisor.
+            dividend_high -= divisor;
             ++dividend_low;
         }
 
         // tmp = static_cast<Number_T>(original_dividend_high > dividend_high);
 
-        // dividend_high += (((OVERFLOW_DIVIDEND % (divisor >> 1U)) << 1U) & (static_cast<Number_T>(0) - tmp));
+        // dividend_high -= (divisor & (static_cast<Number_T>(0) - tmp));
         // dividend_low += tmp;
 
         // Final correction if the remainder is still larger than the divisor.
