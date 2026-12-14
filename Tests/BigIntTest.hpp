@@ -1318,8 +1318,9 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
 }
 
 static void TestBigInt10(QTest &test, StringStream<char> &stream) {
-    BigInt_8_64 b_int_a{};
-    BigInt_8_64 b_int_b{4294967295ULL};
+    BigInt_8_64  b_int_a{};
+    BigInt_8_64  b_int_b{4294967295ULL};
+    BigInt_8_128 b_int_c{};
 
     b_int_a.Add(b_int_b);
     b_int_a += b_int_b;
@@ -1581,6 +1582,69 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsTrue(b_int_a != b_int_b, __LINE__);
     test.IsFalse(b_int_b == b_int_a, __LINE__);
     test.IsFalse(b_int_b == b_int_a, __LINE__);
+
+    /////////
+
+    b_int_a.Storage()[0] = 0xFF;
+    b_int_a.Storage()[1] = 0x00;
+    b_int_a.SetIndex(0);
+
+    // Right: FF01
+    b_int_b.Storage()[0] = 0x01;
+    b_int_b.Storage()[1] = 0xFF;
+    b_int_b.SetIndex(1);
+
+    b_int_a.Add(b_int_b);
+
+    // Expected: 010000
+    test.IsEqual(b_int_a.Storage()[0], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[1], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[2], SizeT8{0x01}, __LINE__);
+    test.IsEqual(b_int_a.Index(), 2U, __LINE__);
+
+    test.IsEqual(SizeT32(b_int_a), 65536U, __LINE__);
+
+    /////////
+
+    b_int_c.Storage()[0] = 0xFF;
+    b_int_c.Storage()[1] = 0x00;
+    b_int_c.SetIndex(0);
+
+    // Right: FF01
+    b_int_b.Storage()[0] = 0x01;
+    b_int_b.Storage()[1] = 0xFF;
+    b_int_b.SetIndex(1);
+
+    b_int_c.AddBigInt(b_int_b);
+
+    // Expected: 010000
+    test.IsEqual(b_int_c.Storage()[0], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_c.Storage()[1], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_c.Storage()[2], SizeT8{0x01}, __LINE__);
+    test.IsEqual(b_int_c.Index(), 2U, __LINE__);
+
+    test.IsEqual(SizeT32(b_int_c), 65536U, __LINE__);
+
+    /////////
+
+    b_int_c.Storage()[0] = 0xFF;
+    b_int_c.Storage()[1] = 0x00;
+    b_int_c.SetIndex(0);
+
+    // Right: FF01
+    b_int_b.Storage()[0] = 0x01;
+    b_int_b.Storage()[1] = 0xFF;
+    b_int_b.SetIndex(1);
+
+    b_int_b.AddBigInt(b_int_c);
+
+    // Expected: 010000
+    test.IsEqual(b_int_b.Storage()[0], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_b.Storage()[1], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_b.Storage()[2], SizeT8{0x01}, __LINE__);
+    test.IsEqual(b_int_b.Index(), 2U, __LINE__);
+
+    test.IsEqual(SizeT32(b_int_b), 65536U, __LINE__);
 }
 
 static void TestBigInt11(QTest &test, StringStream<char> &stream) {
@@ -3132,6 +3196,387 @@ static void TestBigInt16(QTest &test) {
     test.IsTrue(inv, __LINE__);
 }
 
+struct DoubleWidthDivisionVector {
+    SizeT64 Divisor;
+    SizeT64 High;
+    SizeT64 Low;
+    SizeT64 Quotient;
+    SizeT64 Remainder;
+};
+
+static SizeT64 NextDoubleWidthTestValue(SizeT64 &state) noexcept {
+    state ^= (state << 13U);
+    state ^= (state >> 7U);
+    state ^= (state << 17U);
+
+    return state;
+}
+
+static bool IsDoubleWidthDivisionConsistent(const SizeT64 high, const SizeT64 low, const SizeT64 divisor,
+                                            const SizeT64 quotient, const SizeT64 remainder) noexcept {
+    SizeT64 product_low  = quotient;
+    SizeT64 product_high = DoubleWidthArithmetic<SizeT64, 64U>::MultiplyFallback(product_low, divisor);
+
+    product_low += remainder;
+    product_high += static_cast<SizeT64>(product_low < remainder);
+
+    return ((remainder < divisor) && (product_high == high) && (product_low == low));
+}
+
+static void TestBigInt17(QTest &test) {
+    using DW64 = DoubleWidthArithmetic<SizeT64, 64U>;
+    using DW32 = DoubleWidthArithmetic<SizeT32, 64U>;
+
+    static constexpr DoubleWidthDivisionVector DIVISION_VECTORS[] = {
+        {0xFFFFFFFFFFFFFFFFULL, 0xF8FD0016351AC3E1ULL, 0x4FA794552D7C87FAULL, 0xF8FD0016351AC3E2ULL,
+         0x48A4946B62974BDCULL},
+        {0xFFFFFFFFFFFFFFFFULL, 0x7436A02AB71EE437ULL, 0x992CB64CFDF7B997ULL, 0x7436A02AB71EE438ULL,
+         0x0D635677B5169DCFULL},
+        {0xFFFFFFFFFFFFFFFFULL, 0x891EA0BF036C86A2ULL, 0xD47C48ECB9FA1F81ULL, 0x891EA0BF036C86A3ULL,
+         0x5D9AE9ABBD66A624ULL},
+        {0xDFB054C2AAC2F10BULL, 0xDFB054C2AAC2F102ULL, 0xA3C6DA9A44884B35ULL, 0xFFFFFFFFFFFFFFF6ULL,
+         0x60AA2A34F025B5A3ULL},
+        {0xF9BA600114B40B33ULL, 0xF9BA600114B40B2DULL, 0xDE83B03D5249FA58ULL, 0xFFFFFFFFFFFFFFFAULL,
+         0xB8E1F043CE823D8AULL},
+        {0xE443A65FDFD0961FULL, 0xE443A65FDFD0961BULL, 0x900093B48E50A9B7ULL, 0xFFFFFFFFFFFFFFFCULL,
+         0x210F2D340D930233ULL},
+        {0x8000000000000001ULL, 0x8000000000000000ULL, 0xFFFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFFULL,
+         0x8000000000000000ULL},
+        {0xFFFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFEULL, 0xFFFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFFULL,
+         0xFFFFFFFFFFFFFFFEULL},
+        {0x8000000000000000ULL, 0x7FFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFFULL,
+         0x7FFFFFFFFFFFFFFFULL},
+        {0x0000000000000001ULL, 0x0000000000000000ULL, 0xFFFFFFFFFFFFFFFFULL, 0xFFFFFFFFFFFFFFFFULL,
+         0x0000000000000000ULL},
+    };
+
+    for (const DoubleWidthDivisionVector &vector : DIVISION_VECTORS) {
+        const SizeT32 shift = (63U - Platform::FindLastBit(vector.Divisor));
+
+        SizeT64 high = vector.High;
+        SizeT64 low  = vector.Low;
+
+        DW64::Divide(high, low, vector.Divisor, shift); // Backend selected for this target.
+        test.IsEqual(low, vector.Quotient, __LINE__);
+        test.IsEqual(high, vector.Remainder, __LINE__);
+
+        high = vector.High;
+        low  = vector.Low;
+
+        DW64::DivideFallback(high, low, vector.Divisor, shift); // Portable algorithm, always compiled.
+        test.IsEqual(low, vector.Quotient, __LINE__);
+        test.IsEqual(high, vector.Remainder, __LINE__);
+    }
+
+    SizeT64 state = 0x9E3779B97F4A7C15ULL;
+    SizeT32 index = 0;
+
+    do {
+        SizeT64 divisor = NextDoubleWidthTestValue(state);
+
+        // Half of the divisors are above 2^63 (the only range where the partial remainder can wrap) and odd.
+        divisor |= static_cast<SizeT64>((index & 1U) == 0U) ? 0x8000000000000001ULL : 1ULL;
+
+        // A quarter of the dividends use the largest high limb.
+        const SizeT64 high_limb = ((index & 3U) == 0U) ? (divisor - 1ULL) : (NextDoubleWidthTestValue(state) % divisor);
+        const SizeT64 low_limb  = NextDoubleWidthTestValue(state);
+        const SizeT32 shift     = (63U - Platform::FindLastBit(divisor));
+
+        SizeT64 high = high_limb;
+        SizeT64 low  = low_limb;
+
+        DW64::Divide(high, low, divisor, shift);
+        test.IsTrue(IsDoubleWidthDivisionConsistent(high_limb, low_limb, divisor, low, high), __LINE__);
+
+        high = high_limb;
+        low  = low_limb;
+
+        DW64::DivideFallback(high, low, divisor, shift);
+        test.IsTrue(IsDoubleWidthDivisionConsistent(high_limb, low_limb, divisor, low, high), __LINE__);
+
+        ++index;
+    } while (index < 20000U);
+
+    // 32-bit limbs use the same portable algorithm on 32-bit targets; native 64-bit arithmetic is the reference.
+    index = 0;
+
+    do {
+        const SizeT32 divisor =
+            static_cast<SizeT32>(NextDoubleWidthTestValue(state)) | (((index & 1U) == 0U) ? 0x80000001U : 1U);
+        const SizeT32 high_limb =
+            (((index & 3U) == 0U) ? (divisor - 1U) : static_cast<SizeT32>(NextDoubleWidthTestValue(state) % divisor));
+        const SizeT32 low_limb = static_cast<SizeT32>(NextDoubleWidthTestValue(state));
+        const SizeT64 dividend = ((static_cast<SizeT64>(high_limb) << 32U) | low_limb);
+
+        SizeT32 high = high_limb;
+        SizeT32 low  = low_limb;
+
+        DW32::DivideFallback(high, low, divisor, (31U - Platform::FindLastBit(divisor)));
+        test.IsEqual(low, static_cast<SizeT32>(dividend / divisor), __LINE__);
+        test.IsEqual(high, static_cast<SizeT32>(dividend % divisor), __LINE__);
+
+        ++index;
+    } while (index < 20000U);
+}
+
+static void TestBigInt18(QTest &test) {
+    using DW64 = DoubleWidthArithmetic<SizeT64, 64U>;
+
+    SizeT64 low  = 0xFFFFFFFFFFFFFFFFULL;
+    SizeT64 high = DW64::Multiply(low, 0xFFFFFFFFFFFFFFFFULL);
+
+    test.IsEqual(low, SizeT64{1}, __LINE__);
+    test.IsEqual(high, SizeT64{0xFFFFFFFFFFFFFFFEULL}, __LINE__);
+
+    low  = 0xFFFFFFFFFFFFFFFFULL;
+    high = DW64::Square(low);
+
+    test.IsEqual(low, SizeT64{1}, __LINE__);
+    test.IsEqual(high, SizeT64{0xFFFFFFFFFFFFFFFEULL}, __LINE__);
+
+    low  = 0x100000000ULL;
+    high = DW64::Multiply(low, 0x100000000ULL); // 2^32 * 2^32 = 2^64
+
+    test.IsEqual(low, SizeT64{0}, __LINE__);
+    test.IsEqual(high, SizeT64{1}, __LINE__);
+
+    SizeT64 state = 0xD1B54A32D192ED03ULL;
+    SizeT32 index = 0;
+
+    do {
+        SizeT64 left  = NextDoubleWidthTestValue(state);
+        SizeT64 right = NextDoubleWidthTestValue(state);
+
+        // Mix in values with long runs of identical bits.
+        switch (index & 7U) {
+            case 0U:
+                left = 0ULL;
+                break;
+            case 1U:
+                left = ~SizeT64{0};
+                break;
+            case 2U:
+                right = (SizeT64{1} << (right & 63ULL)) - 1ULL;
+                break;
+            case 3U:
+                left = (SizeT64{1} << (left & 63ULL));
+                break;
+            default:
+                break;
+        }
+
+        SizeT64 expected_low  = left;
+        SizeT64 expected_high = DW64::MultiplyFallback(expected_low, right);
+        SizeT64 actual_low    = left;
+        SizeT64 actual_high   = DW64::Multiply(actual_low, right);
+
+        test.IsEqual(actual_low, expected_low, __LINE__);
+        test.IsEqual(actual_high, expected_high, __LINE__);
+
+        expected_low  = left;
+        expected_high = DW64::SquareFallback(expected_low);
+        actual_low    = left;
+        actual_high   = DW64::Square(actual_low);
+
+        test.IsEqual(actual_low, expected_low, __LINE__);
+        test.IsEqual(actual_high, expected_high, __LINE__);
+
+        ++index;
+    } while (index < 20000U);
+}
+
+static void TestBigInt19(QTest &test) {
+    BigInt_8_64  b_int_a{};
+    BigInt_8_64  b_int_b{};
+    BigInt_8_128 b_int_c{};
+
+    // --------------------------------------------------
+    // 0x010000 - 0x00FF01 = 0x0000FF
+    // Borrow propagates through two limbs.
+    // --------------------------------------------------
+
+    b_int_a.Storage()[0] = 0x00;
+    b_int_a.Storage()[1] = 0x00;
+    b_int_a.Storage()[2] = 0x01;
+    b_int_a.SetIndex(2);
+
+    b_int_b.Storage()[0] = 0x01;
+    b_int_b.Storage()[1] = 0xFF;
+    b_int_b.SetIndex(1);
+
+    b_int_a.Subtract(b_int_b);
+
+    test.IsEqual(b_int_a.Storage()[0], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[1], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[2], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_a.Index(), 0U, __LINE__);
+    test.IsEqual(SizeT32(b_int_a), 255U, __LINE__);
+
+    // --------------------------------------------------
+    // 0x01000000 - 0x00000001 = 0x00FFFFFF
+    // Borrow propagates through three zero limbs.
+    // --------------------------------------------------
+    b_int_a.Clear();
+    b_int_b.Clear();
+
+    b_int_a.Storage()[0] = 0x00;
+    b_int_a.Storage()[1] = 0x00;
+    b_int_a.Storage()[2] = 0x00;
+    b_int_a.Storage()[3] = 0x01;
+    b_int_a.SetIndex(3);
+
+    b_int_b.Storage()[0] = 0x01;
+    b_int_b.SetIndex(0);
+
+    b_int_a.Subtract(b_int_b);
+
+    test.IsEqual(b_int_a.Storage()[0], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[1], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[2], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[3], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_a.Index(), 2U, __LINE__);
+    test.IsEqual(SizeT32(b_int_a), 16777215U, __LINE__);
+
+    // --------------------------------------------------
+    // 0x0100 - 0x0101 = 0xFFFF (16-bit wraparound)
+    // --------------------------------------------------
+    b_int_a.Clear();
+    b_int_b.Clear();
+
+    b_int_a.Storage()[0] = 0x00;
+    b_int_a.Storage()[1] = 0x01;
+    b_int_a.Storage()[2] = 0x01;
+    b_int_a.SetIndex(2);
+
+    b_int_b.Storage()[0] = 0x01;
+    b_int_b.Storage()[1] = 0x01;
+    b_int_b.Storage()[2] = 0x00;
+    b_int_b.SetIndex(2);
+
+    b_int_a.Subtract(b_int_b);
+
+    test.IsEqual(b_int_a.Storage()[0], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[1], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[2], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_a.Index(), 1U, __LINE__);
+    test.IsEqual(SizeT32(b_int_a), 65535U, __LINE__);
+
+    // --------------------------------------------------
+    // 0x123456 - 0x001234 = 0x122222
+    // --------------------------------------------------
+    b_int_a.Clear();
+    b_int_b.Clear();
+
+    b_int_a.Storage()[0] = 0x56;
+    b_int_a.Storage()[1] = 0x34;
+    b_int_a.Storage()[2] = 0x12;
+    b_int_a.SetIndex(2);
+
+    b_int_b.Storage()[0] = 0x34;
+    b_int_b.Storage()[1] = 0x12;
+    b_int_b.SetIndex(1);
+
+    b_int_a.Subtract(b_int_b);
+
+    test.IsEqual(b_int_a.Storage()[0], SizeT8{0x22}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[1], SizeT8{0x22}, __LINE__);
+    test.IsEqual(b_int_a.Storage()[2], SizeT8{0x12}, __LINE__);
+    test.IsEqual(b_int_a.Index(), 2U, __LINE__);
+    test.IsEqual(SizeT32(b_int_a), 0x122222U, __LINE__);
+
+    // --------------------------------------------------
+    // BigInt_8_128: 0x01000000 - 1 = 0xFFFFFF
+    // --------------------------------------------------
+    b_int_c.Clear();
+    b_int_b.Clear();
+
+    b_int_c.Storage()[0] = 0x00;
+    b_int_c.Storage()[1] = 0x00;
+    b_int_c.Storage()[2] = 0x00;
+    b_int_c.Storage()[3] = 0x01;
+    b_int_c.SetIndex(3);
+
+    b_int_b.Storage()[0] = 0x01;
+    b_int_b.SetIndex(0);
+
+    b_int_c.SubtractBigInt(b_int_b);
+
+    test.IsEqual(b_int_c.Storage()[0], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_c.Storage()[1], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_c.Storage()[2], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_c.Storage()[3], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_c.Index(), 2U, __LINE__);
+    test.IsEqual(SizeT32(b_int_c), 16777215U, __LINE__);
+
+    // --------------------------------------------------
+    // Reverse capacities:
+    // BigInt_8_64: 0x01000000 - 1 = 0xFFFFFF
+    // --------------------------------------------------
+    b_int_c.Clear();
+    b_int_b.Clear();
+
+    b_int_b.Storage()[0] = 0x00;
+    b_int_b.Storage()[1] = 0x00;
+    b_int_b.Storage()[2] = 0x00;
+    b_int_b.Storage()[3] = 0x01;
+    b_int_b.SetIndex(3);
+
+    b_int_c.Storage()[0] = 0x01;
+    b_int_c.SetIndex(0);
+
+    b_int_b.SubtractBigInt(b_int_c);
+
+    test.IsEqual(b_int_b.Storage()[0], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_b.Storage()[1], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_b.Storage()[2], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_b.Storage()[3], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_b.Index(), 2U, __LINE__);
+    test.IsEqual(SizeT32(b_int_b), 16777215U, __LINE__);
+
+    // --------------------------------------------------
+    // 1 - 2 = 0xFFFFFFFFFFFFFFFF
+    // BigInt_8_64 has 8-bit limbs and 64-bit capacity.
+    // --------------------------------------------------
+    b_int_a.Clear();
+    b_int_b.Clear();
+
+    for (SizeT32 i = 0; i <= b_int_a.MaxIndex(); ++i) {
+        b_int_a.Storage()[i] = 0;
+    }
+
+    b_int_a.Storage()[0] = 0x01;
+    b_int_a.SetIndex(0);
+
+    b_int_b.Storage()[0] = 0x02;
+    b_int_b.SetIndex(0);
+
+    b_int_a.Subtract(b_int_b);
+
+    for (SizeT32 i = 0; i <= b_int_a.MaxIndex(); ++i) {
+        test.IsEqual(b_int_a.Storage()[i], SizeT8{0xFF}, __LINE__);
+    }
+
+    test.IsEqual(b_int_a.Index(), b_int_a.MaxIndex(), __LINE__);
+    test.IsEqual(SizeT32(b_int_a), 0xFFFFFFFFU, __LINE__);
+
+    // --------------------------------------------------
+    // 0x12345678 - 0x12345678 = 0
+    // --------------------------------------------------
+    b_int_a.Clear();
+
+    b_int_a.Storage()[0] = 0x78;
+    b_int_a.Storage()[1] = 0x56;
+    b_int_a.Storage()[2] = 0x34;
+    b_int_a.Storage()[3] = 0x12;
+    b_int_a.SetIndex(3);
+
+    b_int_a.Subtract(b_int_a);
+
+    test.IsEqual(b_int_a.Storage()[0], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_a.Index(), 0U, __LINE__);
+    test.IsEqual(SizeT32(b_int_a), 0U, __LINE__);
+}
+
 static int RunBigIntTests() {
     StringStream<char> stream{};
     QTest              test{"BigInt.hpp", __FILE__};
@@ -3157,6 +3602,9 @@ static int RunBigIntTests() {
     stream.Reset();
 
     test.Test("BigInt Test 16", TestBigInt16);
+    test.Test("BigInt Test 17", TestBigInt17);
+    test.Test("BigInt Test 18", TestBigInt18);
+    test.Test("BigInt Test 19", TestBigInt19);
 
     return test.EndTests();
 }

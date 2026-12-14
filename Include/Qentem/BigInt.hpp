@@ -1,62 +1,59 @@
 /**
  * @file BigInt.hpp
- * @brief Arbitrary-precision unsigned integer arithmetic for Qentem Engine.
+ * @brief Fixed-capacity, arbitrary-precision unsigned integer arithmetic.
  *
- * This header provides the BigInt class template, a portable arbitrary-precision
- * integer implementation for applications that require integer values larger than
- * the native machine word size.
+ * This header defines Qentem::BigInt, a compile-time-sized unsigned
+ * multi-precision integer. Values are stored as an array of unsigned limbs,
+ * with the least-significant limb at index zero. The requested capacity is
+ * specified in bits and rounded up to a whole number of limbs.
  *
- * BigInt uses a limb-based representation and implements the core arithmetic
- * operations required for high-precision computation, including addition,
- * subtraction, multiplication, division, shifting, comparison, and bitwise
- * manipulation.
+ * The implementation provides arithmetic, comparison, bitwise, shifting,
+ * division/remainder, and modular-arithmetic operations. It also includes
+ * GCD, Extended GCD, modular inversion, modular exponentiation, and Barrett
+ * reduction helpers.
  *
- * Typical Use Cases:
- * - Accurate floating-point to string conversion
- * - Arbitrary-precision integer arithmetic
- * - Number theory and mathematical algorithms
- * - Greatest common divisor (GCD) and Extended GCD computations
- * - Modular arithmetic, exponentiation, and inversion
- * - Cryptographic and finite-field arithmetic
- * - Barrett reduction and reciprocal-based modular reduction
- * - Primality testing (Miller-Rabin, Fermat, etc.)
- * - Rational, fixed-point, and decimal numeric types
- * - Parsing, encoding, and serialization of large numeric values
+ * Typical use cases include:
+ * - Multi-precision integer and number-theory algorithms
+ * - Floating-point-to-string conversion and numeric formatting
+ * - GCD, Extended GCD, and least-common-multiple calculations
+ * - Modular arithmetic, exponentiation, and modular inversion
+ * - Finite-field arithmetic and cryptographic building blocks
+ * - Barrett reciprocal computation and modular reduction
+ * - Primality-testing algorithms such as Miller-Rabin
+ * - Rational, fixed-point, and decimal numeric implementations
+ * - Parsing, encoding, and serialization of large integer values
  * - Protocols and file formats containing large integer fields
- * - Scientific, engineering, and symbolic computation
  *
  * Features:
- * - Configurable unsigned limb type
- *   (e.g. uint8_t, uint16_t, uint32_t, uint64_t)
- * - Fixed-capacity arbitrary-precision integer representation
+ * - Configurable unsigned limb types (8, 16, 32, or 64 bits)
+ * - Compile-time fixed storage capacity, rounded up to a whole limb
  * - Addition, subtraction, multiplication, division, and squaring
- * - Quotient and remainder computation
- * - Greatest common divisor (GCD)
- * - Extended Euclidean Algorithm (Extended GCD)
- * - Modular multiplicative inverse computation
- * - Bit-shift and bitwise operations
- * - Comparison operations
- * - Modular exponentiation
+ * - Quotient and remainder calculation
+ * - Comparisons, bitwise operations, and bit shifts
+ * - GCD, Extended GCD, LCM, and modular multiplicative inverse
+ * - Modular multiplication and exponentiation
  * - Barrett reciprocal computation and Barrett reduction
- * - Configurable limb width and storage size
- * - Deterministic arithmetic behavior across supported platforms
+ * - Architecture-specific double-width arithmetic where available,
+ *   with portable arithmetic fallbacks
  *
- * @tparam Number_T Unsigned integer type used as the storage limb.
- * @tparam Bits     Maximum number of bits available for the integer value.
+ * @note BigInt is unsigned. A signed representation can be built separately
+ *       using a magnitude and sign, as in SignedBigInt.
+ * @note 32-bit and 64-bit limbs are generally preferable for performance,
+ *       while smaller limbs can be useful on constrained targets.
+ * @warning The arithmetic is not constant-time and does not provide
+ *          side-channel protection. Do not use it directly for operations on
+ *          secret cryptographic values without a separate side-channel review.
  *
- * @note This implementation operates on unsigned integer limbs. Signed integer
- *       support can be implemented as a higher-level abstraction.
- * @note For best performance on modern systems, 32-bit or 64-bit limb types are
- *       generally recommended.
+ * @example
+ * @code
+ * #include "Qentem/BigInt.hpp"
+ * using Qentem::BigInt;
  *
- * @usage
- *     #include "Qentem/BigInt.hpp"
- *     using Qentem::BigInt;
- *
- *     // 128-bit unsigned integer using 64-bit limbs.
- *     BigInt<unsigned long long, 128U> value = 0xFFFFFFFFFFFFFFFFULL;
- *     value <<= 64U;
- *     value |= 0xFFFFFFFFFFFFFFFFULL;
+ * // A 128-bit unsigned integer using 64-bit limbs.
+ * BigInt<unsigned long long, 128U> value = 0xFFFFFFFFFFFFFFFFULL;
+ * value <<= 64U;
+ * value |= 0xFFFFFFFFFFFFFFFFULL;
+ * @endcode
  *
  * @copyright Copyright (c) 2026 Hani Ammar
  * @license MIT
@@ -76,30 +73,60 @@ namespace Qentem {
 // In general: (number of limbs) * sizeof(Number_T) * 8 = Width_T
 
 /**
- * @brief Helper struct for double-width operations (multiply/divide).
- * @tparam Number_T  Limb type (unsigned integer).
- * @tparam (empty)   Placeholder for partial specialization.
+ * @brief Declares the double-width arithmetic backend used by BigInt.
+ *
+ * Specializations provide multiplication, squaring, and division for a
+ * particular limb width. The selected backend returns the high half of a
+ * double-width product while writing the low half through the input limb.
+ *
+ * @tparam Number_T Unsigned integer type used for one limb.
+ * @tparam Width_T  Limb width in bits; supported specializations are 8, 16,
+ *                  32, and 64.
  */
-template <typename Number_T, SizeT32>
+template <typename Number_T, SizeT32 Width_T>
 struct DoubleWidthArithmetic {};
 
+/**
+ * @brief Stores a signed integer as an unsigned magnitude and a sign flag.
+ *
+ * This lightweight wrapper is used for signed Bézout coefficients while
+ * BigInt itself remains unsigned.
+ *
+ * @tparam BigInt_T Unsigned BigInt type used to store the magnitude.
+ *
+ */
 template <typename BigInt_T>
 struct SignedBigInt {
-    BigInt_T Value;
-    bool     Negative;
+    BigInt_T Value;    ///< Magnitude of the represented value.
+    bool     Negative; ///< True when the represented value is negative.
 };
 
 /**
- * @brief Fixed-width arbitrary-precision unsigned integer.
- * @tparam Number_T Limb type (must be unsigned).
- * @tparam Width_T  Total bit width of the BigInt.
+ * @brief Compile-time-sized, fixed-capacity unsigned multi-precision integer.
  *
- * Example:
- *     // 256-bit unsigned integer using 64-bit limbs:
- *     BigInt<uint64_t, 256U> val;
+ * Limbs are stored in little-endian order: limb zero contains the least-
+ * significant bits. The active range is described by Index(), which identifies
+ * the highest active limb. Zero is represented by Index() == 0 and Storage()[0]
+ * equal to zero.
+ *
+ * Arithmetic that exceeds the object's storage capacity discards bits beyond
+ * that capacity. Operations that produce a full product accept a separate
+ * destination BigInt, which should be sized to hold the complete result.
+ *
+ * @tparam Number_T Unsigned limb type. The double-width backend supports
+ *                  8-, 16-, 32-, and 64-bit limbs.
+ * @tparam Width_T  Requested capacity in bits, rounded up to a whole number
+ *                  of limbs.
+ *
+ * @example
+ * @code
+ * // 256-bit unsigned integer using 64-bit limbs.
+ * BigInt<uint64_t, 256U> value;
+ * @endcode
  */
 template <typename Number_T, SizeT32 Width_T>
 struct BigInt {
+    /// Unsigned integer type used for each storage limb.
     using NumberType = Number_T;
 
     /**
@@ -170,8 +197,8 @@ struct BigInt {
 
     /**
      * @brief Construct BigInt from a built-in integer type.
-     * @tparam N_Number_T Any integer type (usually unsigned).
-     * @param number Value to initialize with.
+     * @tparam N_Number_T Integer type; the supplied value must be nonnegative.
+     * @param number Nonnegative integer value to initialize with.
      */
     template <typename N_Number_T>
     BigInt(const N_Number_T number) noexcept : index_{0} {
@@ -187,8 +214,8 @@ struct BigInt {
 
     /**
      * @brief Assign BigInt from a built-in integer type.
-     * @tparam N_Number_T Any integer type (usually unsigned).
-     * @param number Value to assign from.
+     * @tparam N_Number_T Integer type; the supplied value must be nonnegative.
+     * @param number Nonnegative integer value to assign.
      * @return Reference to this BigInt.
      *
      * Unused higher limbs are cleared.
@@ -277,9 +304,9 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares BigInt with a built-in integer for less-than.
+     * @brief Compares BigInt with a limb-sized integer for less-than.
      * @param left   The BigInt instance (left operand).
-     * @param number The built-in integer (right operand).
+     * @param number The limb-sized integer value (right operand).
      * @return True if BigInt is less than number.
      *
      * Only true if the BigInt fits in a single limb.
@@ -290,8 +317,8 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares a built-in integer with a BigInt for less-than.
-     * @param number The built-in integer (left operand).
+     * @brief Compares a limb-sized integer with a BigInt for less-than.
+     * @param number The limb-sized integer value (left operand).
      * @param right    The BigInt instance (right operand).
      * @return True if number is less than BigInt.
      */
@@ -325,8 +352,8 @@ struct BigInt {
      * limbs are compared from the most significant limb down to the least
      * significant limb until a difference is found.
      *
-     * @tparam left Left-hand BigInt operand.
-     * @tparam right Right-hand BigInt operand.
+     * @tparam BigInt_Left_T Type of the left-hand operand.
+     * @tparam BigInt_Right_T Type of the right-hand operand.
      *
      * @return True if @p left is less than @p right; otherwise, false.
      */
@@ -351,9 +378,9 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares BigInt with a built-in integer for less-than-or-equal.
+     * @brief Compares BigInt with a limb-sized integer for less-than-or-equal.
      * @param left    The BigInt instance (left operand).
-     * @param number The built-in integer (right operand).
+     * @param number The limb-sized integer value (right operand).
      * @return True if BigInt is less than or equal to number.
      */
     QENTEM_INLINE friend bool operator<=(const BigInt &left, const Number_T number) noexcept {
@@ -362,8 +389,8 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares a built-in integer with a BigInt for less-than-or-equal.
-     * @param number The built-in integer (left operand).
+     * @brief Compares a limb-sized integer with a BigInt for less-than-or-equal.
+     * @param number The limb-sized integer value (left operand).
      * @param right    The BigInt instance (right operand).
      * @return True if number is less than or equal to BigInt.
      */
@@ -398,8 +425,8 @@ struct BigInt {
      * limbs are compared from the most significant limb down to the least
      * significant limb until a difference is found.
      *
-     * @tparam left Left-hand BigInt operand.
-     * @tparam right Right-hand BigInt operand.
+     * @tparam BigInt_Left_T Type of the left-hand operand.
+     * @tparam BigInt_Right_T Type of the right-hand operand.
      *
      * @return True if @p left is less than or equal to @p right;
      *         otherwise, false.
@@ -425,9 +452,9 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares BigInt with a built-in integer for greater-than.
+     * @brief Compares BigInt with a limb-sized integer for greater-than.
      * @param left    The BigInt instance (left operand).
-     * @param number The built-in integer (right operand).
+     * @param number The limb-sized integer value (right operand).
      * @return True if BigInt is greater than number.
      *
      * True if BigInt has more than one limb or the value is greater than number.
@@ -438,8 +465,8 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares a built-in integer with a BigInt for greater-than.
-     * @param number The built-in integer (left operand).
+     * @brief Compares a limb-sized integer with a BigInt for greater-than.
+     * @param number The limb-sized integer value (left operand).
      * @param right    The BigInt instance (right operand).
      * @return True if number is greater than BigInt.
      */
@@ -473,8 +500,8 @@ struct BigInt {
      * limbs are compared from the most significant limb down to the least
      * significant limb until a difference is found.
      *
-     * @tparam left Left-hand BigInt operand.
-     * @tparam right Right-hand BigInt operand.
+     * @tparam BigInt_Left_T Type of the left-hand operand.
+     * @tparam BigInt_Right_T Type of the right-hand operand.
      *
      * @return True if @p left is greater than @p right; otherwise, false.
      */
@@ -499,9 +526,9 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares BigInt with a built-in integer for greater-than-or-equal.
+     * @brief Compares BigInt with a limb-sized integer for greater-than-or-equal.
      * @param left    The BigInt instance (left operand).
-     * @param number The built-in integer (right operand).
+     * @param number The limb-sized integer value (right operand).
      * @return True if BigInt is greater than or equal to number.
      */
     QENTEM_INLINE friend bool operator>=(const BigInt &left, const Number_T number) noexcept {
@@ -510,8 +537,8 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares a built-in integer with a BigInt for greater-than-or-equal.
-     * @param number The built-in integer (left operand).
+     * @brief Compares a limb-sized integer with a BigInt for greater-than-or-equal.
+     * @param number The limb-sized integer value (left operand).
      * @param right    The BigInt instance (right operand).
      * @return True if number is greater than or equal to BigInt.
      */
@@ -546,8 +573,8 @@ struct BigInt {
      * limbs are compared from the most significant limb down to the least
      * significant limb until a difference is found.
      *
-     * @tparam left Left-hand BigInt operand.
-     * @tparam right Right-hand BigInt operand.
+     * @tparam BigInt_Left_T Type of the left-hand operand.
+     * @tparam BigInt_Right_T Type of the right-hand operand.
      *
      * @return True if @p left is greater than or equal to @p right;
      *         otherwise, false.
@@ -573,9 +600,9 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares BigInt with a built-in integer for equality.
+     * @brief Compares BigInt with a limb-sized integer for equality.
      * @param left    The BigInt instance (left operand).
-     * @param number The built-in integer (right operand).
+     * @param number The limb-sized integer value (right operand).
      * @return True if BigInt equals number and uses only a single limb.
      */
     QENTEM_INLINE friend bool operator==(const BigInt &left, const Number_T number) noexcept {
@@ -584,8 +611,8 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares a built-in integer with a BigInt for equality.
-     * @param number The built-in integer (left operand).
+     * @brief Compares a limb-sized integer with a BigInt for equality.
+     * @param number The limb-sized integer value (left operand).
      * @param right    The BigInt instance (right operand).
      * @return True if number equals BigInt.
      */
@@ -617,8 +644,8 @@ struct BigInt {
      * the values are considered unequal. Otherwise, all limbs are compared
      * from the most significant limb down to the least significant limb.
      *
-     * @tparam left Left-hand BigInt operand.
-     * @tparam right Right-hand BigInt operand.
+     * @tparam BigInt_Left_T Type of the left-hand operand.
+     * @tparam BigInt_Right_T Type of the right-hand operand.
      *
      * @return True if the values are equal; otherwise, false.
      */
@@ -642,9 +669,9 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares BigInt with a built-in integer for inequality.
+     * @brief Compares BigInt with a limb-sized integer for inequality.
      * @param left    The BigInt instance (left operand).
-     * @param number The built-in integer (right operand).
+     * @param number The limb-sized integer value (right operand).
      * @return True if BigInt is not equal to number or has more than one limb.
      */
     QENTEM_INLINE friend bool operator!=(const BigInt &left, const Number_T number) noexcept {
@@ -653,8 +680,8 @@ struct BigInt {
     }
 
     /**
-     * @brief Compares a built-in integer with a BigInt for inequality.
-     * @param number The built-in integer (left operand).
+     * @brief Compares a limb-sized integer with a BigInt for inequality.
+     * @param number The limb-sized integer value (left operand).
      * @param right    The BigInt instance (right operand).
      * @return True if number is not equal to BigInt.
      */
@@ -686,8 +713,8 @@ struct BigInt {
      * the values are considered unequal. Otherwise, all limbs are compared
      * from the most significant limb down to the least significant limb.
      *
-     * @tparam left Left-hand BigInt operand.
-     * @tparam right Right-hand BigInt operand.
+     * @tparam BigInt_Left_T Type of the left-hand operand.
+     * @tparam BigInt_Right_T Type of the right-hand operand.
      *
      * @return True if the values are not equal; otherwise, false.
      */
@@ -728,8 +755,8 @@ struct BigInt {
 
     /**
      * @brief Bitwise OR assignment with a built-in integer.
-     * @tparam N_Number_T Any integer type (usually unsigned).
-     * @param number Value to OR with.
+     * @tparam N_Number_T Integer type; the supplied value must be nonnegative.
+     * @param number Nonnegative integer value to OR with.
      */
     template <typename N_Number_T>
     QENTEM_INLINE void operator|=(const N_Number_T number) noexcept {
@@ -737,17 +764,16 @@ struct BigInt {
     }
 
     /**
-     * @brief Performs a bitwise OR operation with another BigInt type.
+     * @brief ORs the overlapping active limbs of another BigInt into this value.
      *
-     * Updates this BigInt in place by applying a bitwise OR between each
-     * corresponding storage element of this object and @p bint.
+     * Each limb in the overlapping active range is combined with bitwise OR.
+     * Limbs in this object above the source's active range remain unchanged.
+     * This function does not extend this object's active range when the source
+     * has more active limbs; source limbs beyond this object's current active
+     * index are therefore not copied into the result.
      *
-     * Only storage elements up to the smaller of the two active indices are
-     * processed. Any higher storage elements already present in this object remain
-     * unchanged.
-     *
-     * @tparam BigInt_T A BigInt.
-     * @param bint The value to OR with this BigInt.
+     * @tparam BigInt_T Type of the source BigInt.
+     * @param bint Source value whose overlapping limbs are ORed into this value.
      *
      * @note The operation modifies the current object.
      */
@@ -765,8 +791,8 @@ struct BigInt {
 
     /**
      * @brief Bitwise AND assignment with a built-in integer.
-     * @tparam N_Number_T Any integer type (usually unsigned).
-     * @param number Value to AND with.
+     * @tparam N_Number_T Integer type; the supplied value must be nonnegative.
+     * @param number Nonnegative integer value to AND with.
      */
     template <typename N_Number_T>
     QENTEM_INLINE void operator&=(const N_Number_T number) noexcept {
@@ -812,8 +838,8 @@ struct BigInt {
 
     /**
      * @brief Adds a built-in integer to this BigInt (in place).
-     * @tparam N_Number_T Any integer type (usually unsigned).
-     * @param number Value to add.
+     * @tparam N_Number_T Integer type; the supplied value must be nonnegative.
+     * @param number Nonnegative integer value to add.
      */
     template <typename N_Number_T>
     QENTEM_INLINE void operator+=(const N_Number_T number) noexcept {
@@ -832,8 +858,8 @@ struct BigInt {
 
     /**
      * @brief Subtracts a built-in integer from this BigInt (in place).
-     * @tparam N_Number_T Any integer type (usually unsigned).
-     * @param number Value to subtract.
+     * @tparam N_Number_T Integer type; the supplied value must be nonnegative.
+     * @param number Nonnegative integer value to subtract.
      */
     template <typename N_Number_T>
     QENTEM_INLINE void operator-=(const N_Number_T number) noexcept {
@@ -851,7 +877,7 @@ struct BigInt {
     }
 
     /**
-     * @brief Multiplies this BigInt by a built-in integer (in place).
+     * @brief Multiplies this BigInt by a limb-sized integer, in place.
      * @param number Multiplier.
      */
     QENTEM_INLINE void operator*=(const Number_T number) noexcept {
@@ -859,8 +885,9 @@ struct BigInt {
     }
 
     /**
-     * @brief Divides this BigInt by a built-in integer (in place).
-     * @param number Divisor.
+     * @brief Divides this BigInt by a limb-sized integer, in place.
+     * @param number Nonzero divisor.
+     * @pre @p number must not be zero.
      */
     QENTEM_INLINE void operator/=(const Number_T number) noexcept {
         Divide(number);
@@ -868,12 +895,14 @@ struct BigInt {
 
     /**
      * @brief Adds a built-in integer value to this BigInt, starting at a given limb index.
-     * @param number The value to add.
-     * @param index  The starting limb index (default: 0).
+     * @param[in] number Value to add.
+     * @param[in] index Starting limb index (default: zero).
      *
-     * Adds the number to the specified limb, propagating carry as needed.
-     * If the addition overflows a limb, carry is added to the next limb.
-     * Updates the internal limb count if necessary.
+     * Adds @p number at the selected limb and propagates carry toward higher
+     * limbs. Carry beyond the final storage limb is discarded. The active
+     * index is updated when the result extends the current value.
+     *
+     * @pre @p index must not exceed MaxIndex().
      */
     void Add(Number_T number, SizeT32 index = 0) noexcept {
         // Propagate the addition and any carry across limbs
@@ -885,11 +914,11 @@ struct BigInt {
 #endif
 
         do {
-            const Number_T tmp = storage_[index];
-            storage_[index] += number;
+            const Number_T tmp = Storage()[index];
+            Storage()[index] += number;
 
             // If no overflow occurred, addition is complete
-            if ((storage_[index] >= tmp) || (index == MaxIndex())) {
+            if ((Storage()[index] >= tmp) || (index == MaxIndex())) {
                 break;
             }
 
@@ -900,60 +929,117 @@ struct BigInt {
         } while (true);
 
         // update the highest used limb index if necessary
-        if ((index >= index_) && (number != 0)) {
-            index_ = index;
-
-            while ((storage_[index_] == 0) && (index_ != 0)) {
-                --index_;
+        if ((index >= Index()) && (number != 0)) {
+            while ((Storage()[index] == 0) && (index != 0)) {
+                --index;
             }
+
+            SetIndex(index);
         }
     }
 
     /**
      * @brief Adds another BigInt to this BigInt.
-     * @param bint The BigInt value to add.
+     * @param[in] bint Value to add.
      *
-     * Performs limb-by-limb addition starting from the least-significant
-     * limb. Carry propagation is handled internally by Add(Number_T, SizeT32).
+     * Adds corresponding limbs from least to most significant, then propagates
+     * any remaining carry through the higher limbs.
      *
-     * The result is stored in this BigInt.
+     * Carry beyond the fixed storage capacity is discarded. The active index
+     * is normalized after the addition.
      */
     QENTEM_NOINLINE void Add(const BigInt &bint) noexcept {
-        SizeT32 index = 0;
+        SizeT32  index = 0;
+        Number_T carry = 0;
 
         do {
-            Add(bint.Storage()[index], index);
+            Number_T      &left      = Storage()[index];
+            const Number_T right     = bint.Storage()[index];
+            const Number_T sum       = static_cast<Number_T>(left + right);
+            Number_T       tmp_carry = static_cast<Number_T>(sum < left);
+
+            left = static_cast<Number_T>(sum + carry);
+            tmp_carry |= static_cast<Number_T>(left < sum);
+
+            carry = tmp_carry;
+
             ++index;
         } while (index <= bint.Index());
+
+        --index;
+
+        while ((carry != 0) && (index < MaxIndex())) {
+            ++index;
+            ++Storage()[index];
+            carry = static_cast<Number_T>(Storage()[index] == 0);
+        }
+
+        if (index > Index()) {
+            SetIndex(index);
+        }
+
+        Normalize();
     }
 
     /**
-     * @brief Adds another BigInt to this BigInt.
-     * @tparam bint The BigInt value to add.
+     * @brief Adds another BigInt-like value to this BigInt.
+     * @tparam BigInt_T Type of the source value.
+     * @param[in] bint Value to add; its capacity may differ.
      *
-     * Performs limb-by-limb addition starting from the least-significant
-     * limb. Carry propagation is handled internally by Add(Number_T, SizeT32).
+     * Adds corresponding limbs up to this BigInt's storage capacity, then
+     * propagates any remaining carry through the higher limbs.
      *
-     * The result is stored in this BigInt.
+     * The source limb width must match this BigInt's limb width. Source limbs
+     * beyond this BigInt's storage capacity and carry beyond its capacity
+     * are discarded. The active index is normalized after the addition.
      */
     template <typename BigInt_T>
     QENTEM_NOINLINE void AddBigInt(const BigInt_T &bint) noexcept {
-        SizeT32 index = 0;
+        static_assert(sizeof(typename BigInt_T::NumberType) == sizeof(Number_T));
+
+        SizeT32  index = 0;
+        Number_T carry = 0;
 
         do {
-            Add(bint.Storage()[index], index);
+            Number_T      &left      = Storage()[index];
+            const Number_T right     = bint.Storage()[index];
+            const Number_T sum       = static_cast<Number_T>(left + right);
+            Number_T       tmp_carry = static_cast<Number_T>(sum < left);
+
+            left = static_cast<Number_T>(sum + carry);
+            tmp_carry |= static_cast<Number_T>(left < sum);
+
+            carry = tmp_carry;
+
             ++index;
         } while ((index <= bint.Index()) && (index <= MaxIndex()));
+
+        --index;
+
+        while ((carry != 0) && (index < MaxIndex())) {
+            ++index;
+            ++(Storage()[index]);
+            carry = static_cast<Number_T>(Storage()[index] == 0);
+        }
+
+        if (index > Index()) {
+            SetIndex(index);
+        }
+
+        Normalize();
     }
 
     /**
      * @brief Subtracts a built-in integer value from this BigInt, starting at a given limb index.
-     * @param number The value to subtract.
-     * @param index  The starting limb index (default: 0).
+     * @param[in] number Value to subtract.
+     * @param[in] index Starting limb index (default: zero).
      *
-     * Subtracts the number from the specified limb, propagating borrow as needed.
-     * If the subtraction underflows a limb, a borrow is taken from the next limb.
-     * Updates the internal limb count if higher limbs become zero.
+     * Subtracts @p number from the selected limb and propagates borrow toward
+     * higher limbs. Underflow beyond the final storage limb wraps within the
+     * fixed storage width. The active index is reduced when high limbs become
+     * zero.
+     *
+     * @pre @p index must not exceed MaxIndex().
      */
     void Subtract(Number_T number, SizeT32 index = 0) noexcept {
 #if defined(QENTEM_DEBUG) && !defined(_WIN32)
@@ -995,86 +1081,162 @@ struct BigInt {
 
     /**
      * @brief Subtracts another BigInt from this BigInt.
-     * @param bint The BigInt value to subtract.
+     * @param[in] bint Value to subtract.
      *
-     * Performs limb-by-limb subtraction starting from the least-significant
-     * limb. Borrow propagation is handled internally by
-     * Subtract(Number_T, SizeT32).
+     * Performs limb-by-limb subtraction from least to most significant,
+     * propagating any remaining borrow through the higher limbs.
      *
-     * The result is stored in this BigInt. If the subtraction underflows,
-     * the value wraps around within the fixed width of the BigInt.
+     * If the subtraction underflows, the result wraps around within the
+     * fixed storage width of this BigInt. The active index is normalized.
      */
     QENTEM_NOINLINE void Subtract(const BigInt &bint) noexcept {
-        SizeT32 index = 0;
+        SizeT32  index  = 0;
+        Number_T borrow = 0;
 
         do {
-            Subtract(bint.Storage()[index], index);
+            Number_T      &left       = Storage()[index];
+            const Number_T right      = bint.Storage()[index];
+            const Number_T diff       = static_cast<Number_T>(left - right);
+            Number_T       tmp_borrow = static_cast<Number_T>(diff > left);
+
+            left = static_cast<Number_T>(diff - borrow);
+            tmp_borrow |= static_cast<Number_T>(left > diff);
+
+            borrow = tmp_borrow;
+
             ++index;
         } while (index <= bint.Index());
+
+        --index;
+
+        while ((borrow != 0) && (index < MaxIndex())) {
+            ++index;
+
+            Number_T      &left     = Storage()[index];
+            const Number_T old_left = left;
+
+            --left;
+            borrow = static_cast<Number_T>(old_left == 0);
+        }
+
+        if (borrow != 0) {
+            SetIndex(MaxIndex());
+        } else if (index > Index()) {
+            SetIndex(index);
+        }
+
+        Normalize();
     }
 
     /**
-     * @brief Subtracts another BigInt from this BigInt.
-     * @tparam bint The BigInt value to subtract.
+     * @brief Subtracts another BigInt-like value from this BigInt.
+     * @tparam BigInt_T Type of the source value.
+     * @param[in] bint Value to subtract; its capacity may differ.
      *
-     * Performs limb-by-limb subtraction starting from the least-significant
-     * limb. Borrow propagation is handled internally by
-     * Subtract(Number_T, SizeT32).
+     * Subtracts corresponding limbs up to this BigInt's storage capacity,
+     * then propagates any remaining borrow through the higher limbs.
      *
-     * The result is stored in this BigInt. If the subtraction underflows,
-     * the value wraps around within the fixed width of the BigInt.
+     * The source limb width must match this BigInt's limb width. Source limbs
+     * beyond this BigInt's storage capacity are ignored. If the subtraction
+     * underflows, the result wraps around within this BigInt's fixed storage
+     * width. The active index is normalized.
      */
     template <typename BigInt_T>
     QENTEM_NOINLINE void SubtractBigInt(const BigInt_T &bint) noexcept {
-        SizeT32 index = 0;
+        static_assert(sizeof(typename BigInt_T::NumberType) == sizeof(Number_T));
+
+        SizeT32  index  = 0;
+        Number_T borrow = 0;
 
         do {
-            Subtract(bint.Storage()[index], index);
+            Number_T      &left       = Storage()[index];
+            const Number_T right      = bint.Storage()[index];
+            const Number_T diff       = static_cast<Number_T>(left - right);
+            Number_T       tmp_borrow = static_cast<Number_T>(diff > left);
+
+            left = static_cast<Number_T>(diff - borrow);
+            tmp_borrow |= static_cast<Number_T>(left > diff);
+
+            borrow = tmp_borrow;
+
             ++index;
         } while ((index <= bint.Index()) && (index <= MaxIndex()));
+
+        --index;
+
+        while ((borrow != 0) && (index < MaxIndex())) {
+            ++index;
+
+            Number_T      &left     = Storage()[index];
+            const Number_T old_left = left;
+
+            --left;
+            borrow = static_cast<Number_T>(old_left == 0);
+        }
+
+        if (borrow != 0) {
+            SetIndex(MaxIndex());
+        } else if (index > Index()) {
+            SetIndex(index);
+        }
+
+        Normalize();
     }
 
     /**
-     * @brief Multiplies this BigInt by a built-in integer value (in place).
-     * @tparam multiplier The value to multiply by.
+     * @brief Multiplies this BigInt by one limb value, in place.
+     * @param[in] multiplier Limb-sized multiplier.
      *
-     * Each limb is multiplied by the multiplier, and any overflow is
-     * propagated and added to the next higher limb.
+     * Processes limbs from least to most significant. Each full limb product
+     * is combined with the carry from the preceding limb before advancing,
+     * avoiding a separate BigInt::Add() call for every partial product.
+     * The 64-bit backend uses a fused multiply-and-carry sequence where the
+     * target provides one; other limb widths use portable carry detection.
+     * Bits beyond the fixed storage capacity are discarded.
      */
     void Multiply(Number_T multiplier) noexcept {
-        // Start from the highest limb and propagate carries to higher limbs.
+        const SizeT32 last_index = index_;
+        Number_T      carry      = 0;
+        SizeT32       index      = 0;
 
-        const Number_T carry = DoubleWidthArithmetic<Number_T, BitWidth()>::Multiply(storage_[index_], multiplier);
-        SizeT32        index = index_;
+        do {
+            if constexpr (BitWidth() == 64U) {
+                carry = DoubleWidthArithmetic<Number_T, 64U>::MultiplyAdd(storage_[index], multiplier, carry);
+            } else {
+                const Number_T high =
+                    DoubleWidthArithmetic<Number_T, BitWidth()>::Multiply(storage_[index], multiplier);
+                const Number_T low = storage_[index];
 
-        if (index_ < MaxIndex()) {
-            Add(carry, (index_ + 1U));
+                storage_[index] = static_cast<Number_T>(low + carry);
+                carry           = static_cast<Number_T>(high + static_cast<Number_T>(storage_[index] < low));
+            }
+
+            ++index;
+        } while (index <= last_index);
+
+        if ((carry != 0) && (last_index < MaxIndex())) {
+            index_           = (last_index + 1U);
+            storage_[index_] = carry;
+        } else {
+            index_ = last_index;
         }
 
-        while (index != 0) {
-            const SizeT32 current_index = index;
-            --index;
-            // Multiply the current limb; Add() will handle carry propagation.
-
-            Add(DoubleWidthArithmetic<Number_T, BitWidth()>::Multiply(storage_[index], multiplier), current_index);
-        }
+        Normalize();
     }
 
     /**
-     * @brief Multiplies this BigInt by another BigInt.
-     * @tparam result Receives the full multiplication result.
-     * @param bint The multiplier.
+     * @brief Multiplies this BigInt by another BigInt and writes the product.
      *
-     * Performs long multiplication by accumulating each limb product at
-     * its corresponding result offset:
+     * Performs limb-wise long multiplication, accumulating each partial
+     * product at destination offset @c i + j. The operand with fewer active
+     * limbs is used as the outer loop to reduce loop overhead.
      *
-     *     offset = i + j
+     * The destination must have enough capacity for the complete product.
+     * If it is too small, product limbs beyond its capacity are discarded.
      *
-     * The smaller operand is used as the outer loop to reduce the number
-     * of iterations.
-     *
-     * The complete product is written to the supplied DoubleBigInt without
-     * truncation.
+     * @tparam BigInt_T Type of the destination BigInt.
+     * @param[out] result Receives the product and is cleared before calculation.
+     * @param[in] bint Right-hand multiplicand.
      */
     template <typename BigInt_T>
     void Multiply(BigInt_T &result, const BigInt &bint) const noexcept {
@@ -1133,24 +1295,22 @@ struct BigInt {
     }
 
     /**
-     * @brief Computes the square of this BigInt.
-     * @param result Receives the full square result.
+     * @brief Squares this BigInt and writes the result to another BigInt.
      *
-     * Computes:
+     * Computes the diagonal products once and doubles each off-diagonal
+     * product, using the symmetry @c a[i] * a[j] == a[j] * a[i]. For limb
+     * base @c B = 2^BitWidth(), the result is:
      *
-     *     Σ(a[i]² · B^(2i))
-     *   + 2·Σ(a[i]a[j] · B^(i+j)), for i > j
+     * @code
+     * sum(a[i] * a[i] * B^(2*i))
+     *   + 2 * sum(a[i] * a[j] * B^(i+j)), for i > j
+     * @endcode
      *
-     * where B is the limb base (2^BitWidth()).
+     * The destination must have enough capacity for the complete square.
+     * Any result limbs beyond its capacity are discarded.
      *
-     * The diagonal terms are accumulated once, while the off-diagonal
-     * terms are accumulated twice to account for the symmetry:
-     *
-     *     a[i]a[j] = a[j]a[i]
-     *
-     * The result is written to the supplied DoubleBigInt without
-     * truncation and is equivalent to Multiply(*this), but avoids
-     * redundant multiplications by exploiting the symmetry of squaring.
+     * @tparam BigInt_T Type of the destination BigInt.
+     * @param[out] result Receives the square and is cleared before calculation.
      */
     template <typename BigInt_T>
     void Square(BigInt_T &result) const noexcept {
@@ -1175,38 +1335,36 @@ struct BigInt {
                 }
             }
 
-            if (diag_index > result.MaxIndex()) {
-                break;
-            }
+            if (diag_index <= result.MaxIndex()) {
+                SizeT32 index_b = (index_a + 1U);
 
-            SizeT32 index_b = (index_a + 1U);
+                while (index_b <= max_index) {
+                    number_a = storage_[index_a];
 
-            while (index_b <= max_index) {
-                number_a = storage_[index_a];
+                    const Number_T cross_carry =
+                        DoubleWidthArithmetic<Number_T, BitWidth()>::Multiply(number_a, storage_[index_b]);
 
-                const Number_T cross_carry =
-                    DoubleWidthArithmetic<Number_T, BitWidth()>::Multiply(number_a, storage_[index_b]);
-
-                SizeT32 current_index = (index_a + index_b);
-                // Off-diagonal term added twice: 2 * a[i] * a[j] at offset (i + j).
-
-                if (current_index <= result.MaxIndex()) {
-                    result.Add(number_a, current_index);
-                    result.Add(number_a, current_index);
-
-                    ++current_index;
+                    SizeT32 current_index = (index_a + index_b);
+                    // Off-diagonal term added twice: 2 * a[i] * a[j] at offset (i + j).
 
                     if (current_index <= result.MaxIndex()) {
-                        result.Add(cross_carry, current_index);
-                        result.Add(cross_carry, current_index);
-                        ++index_b;
-                        continue;
-                    }
-                }
+                        result.Add(number_a, current_index);
+                        result.Add(number_a, current_index);
 
-                // Remaining products can only contribute to higher limbs,
-                // which are outside the destination range.
-                break;
+                        ++current_index;
+
+                        if (current_index <= result.MaxIndex()) {
+                            result.Add(cross_carry, current_index);
+                            result.Add(cross_carry, current_index);
+                            ++index_b;
+                            continue;
+                        }
+                    }
+
+                    // Remaining products can only contribute to higher limbs,
+                    // which are outside the destination range.
+                    break;
+                }
             }
 
             ++index_a;
@@ -1214,13 +1372,16 @@ struct BigInt {
     }
 
     /**
-     * @brief Divides this BigInt by a built-in integer value (in place).
-     * @param divisor The value to divide by.
-     * @return The remainder of the division.
+     * @brief Divides this BigInt by one limb value, in place.
      *
-     * Performs long division of the entire BigInt by the given divisor.
-     * Each limb is divided, propagating the remainder to lower limbs.
-     * After division, index_ is updated to reflect any leading zeros.
+     * Performs long division from the most-significant active limb to the
+     * least-significant limb. The quotient replaces the current value and
+     * the final remainder is returned.
+     *
+     * @param divisor Nonzero limb-sized divisor.
+     * @return Remainder of the division; always less than @p divisor.
+     *
+     * @pre @p divisor must not be zero.
      */
     Number_T Divide(const Number_T divisor) noexcept {
         // Start from the highest limb
@@ -1246,47 +1407,26 @@ struct BigInt {
     }
 
     /**
-     * @brief Divides this BigInt by another BigInt.
+     * @brief Divides this BigInt by another BigInt, producing a quotient and remainder.
      *
-     * Computes the integer quotient and remainder of:
+     * The original value is divided by @p divisor. The quotient replaces the
+     * current value and the remainder is written to the output parameter.
      *
-     * @code
-     * quotient  = (*this) / divisor
-     * remainder = (*this) % divisor
-     * @endcode
-     *
-     * The quotient replaces the current value, while the remainder is written
-     * to the supplied output parameter.
-     *
-     * This implementation uses an iterative approximation approach. An initial
-     * quotient estimate is generated from the highest limb of the divisor and
-     * the most significant portion of the current dividend. The estimate is
-     * multiplied by the divisor and compared against the remaining value. The
-     * quotient is then refined by alternately adding or subtracting correction
-     * terms until the remaining difference becomes smaller than the divisor.
-     *
-     * A temporary BigInt with additional bit capacity is used during
-     * multiplication to prevent intermediate overflow while evaluating
-     * quotient estimates.
-     *
-     * Special cases:
-     * - If the dividend is smaller than the divisor, the quotient becomes 0
-     *   and the remainder becomes the original dividend.
-     * - If the dividend is equal to the divisor, the quotient becomes 1
-     *   and the remainder becomes 0.
-     * - Otherwise, the quotient and remainder are computed iteratively.
-     *
-     * @param divisor The value used as the divisor.
-     * @param remainder Receives the division remainder.
+     * @param[out] remainder Receives the remainder; its previous value is discarded.
+     * @param[in] divisor Nonzero divisor.
      *
      * @note The current BigInt is modified and becomes the quotient.
-     * @note Division by zero must be prevented by the caller.
+     * @note The destination type of @p remainder must be large enough for the
+     *       remainder value.
+     * @pre @p divisor must not be zero.
+     * @post If the original dividend is @c n and the divisor is @c d, then
+     *       @c n == quotient * d + remainder and @c remainder < d.
      *
-     * @post
-     * @code
-     * original_dividend = (*this * divisor) + remainder
-     * remainder < divisor
-     * @endcode
+     * @par Special cases
+     * - If the dividend is smaller than the divisor, the quotient is zero
+     *   and the remainder is the original dividend.
+     * - If the dividend equals the divisor, the quotient is one and the
+     *   remainder is zero.
      */
     template <typename BigInt_Remainder_T, typename BigInt_Divisor_T>
     void Divide(BigInt_Remainder_T &remainder, const BigInt_Divisor_T &divisor) noexcept {
@@ -1336,9 +1476,9 @@ struct BigInt {
                 }
 
                 if (undershot) {
-                    Add(estimate);
+                    AddBigInt(estimate);
                 } else {
-                    Subtract(estimate);
+                    SubtractBigInt(estimate);
                 }
 
                 if (IsGreaterOrEqual(residual, product)) {
@@ -1386,23 +1526,16 @@ struct BigInt {
     }
 
     /**
-     * @brief Computes the Barrett reciprocal for a divisor.
+     * @brief Computes the Barrett reciprocal for a nonzero modulus.
      *
-     * Computes:
+     * Computes @c mu = floor(B^(2k) / modulus), where @c B is the limb base
+     * ( @c 2^BitWidth() ) and @c k is the number of active modulus limbs.
+     * The reciprocal can then be reused by Barrett reductions for that same
+     * modulus.
      *
-     *     mu = floor(B^(2k) / divisor)
-     *
-     * where:
-     *
-     *     B = 2^(BitWidth())
-     *     k = divisor.Index() + 1
-     *
-     * The reciprocal is used by Barrett reduction to replace expensive
-     * division operations with multiplication, shifting, and correction
-     * steps during modular arithmetic.
-     *
-     * @param[out] mu The computed Barrett reciprocal.
-     * @param[in] divisor The divisor (modulus) used to compute the reciprocal.
+     * @param[out] mu Receives the computed reciprocal.
+     * @param[in] modulus Nonzero modulus used to compute the reciprocal.
+     * @pre @p modulus must not be zero.
      */
     static void ComputeBarrettMu(BigInt &mu, const BigInt &modulus) noexcept {
         using BiggerBigInt = BigInt<Number_T, (TotalBitWidth() * 2U)>;
@@ -1423,62 +1556,40 @@ struct BigInt {
     }
 
     /**
-     * @brief Reduces the current value modulo a divisor using Barrett reduction.
+     * @brief Reduces the current value modulo a modulus using Barrett reduction.
      *
-     * Barrett reduction replaces an expensive division with a precomputed reciprocal
-     * and a small number of multiplications, shifts, and subtractions.
-     *
-     * The reciprocal (`mu`) must be computed beforehand using
-     * ComputeBarrettMu():
+     * The current value is replaced with its remainder modulo @p modulus.
+     * The reciprocal must have been computed for that same modulus by
+     * ComputeBarrettMu().
      *
      * @code
      * BigInt mu{};
      * BigInt::ComputeBarrettMu(mu, modulus);
-     *
-     * value.ReduceBarrett(mu, modulus);
+     * value.ReduceBarrett(modulus, mu);
      * @endcode
      *
-     * This function modifies the current value in place:
-     *
-     * @code
-     * this = this % modulus;
-     * @endcode
-     *
-     * The reduction follows the Barrett algorithm:
+     * Let @c b = 2^BitWidth() and let @c k be the number of active limbs in
+     * the modulus. The reduction uses:
      *
      * @code
      * q1 = floor(x / b^(k - 1))
      * q2 = q1 * mu
      * q3 = floor(q2 / b^(k + 1))
      * r1 = x mod b^(k + 1)
-     * r2 = (q3 * n) mod b^(k + 1)
+     * r2 = (q3 * modulus) mod b^(k + 1)
      * r  = r1 - r2
      *
-     * if (r < 0) {
-     *     r += b^k;
-     * }
-     *
-     * if (r >= n) {
-     *     r -= n;
-     *     if (r >= n) {
-     *         r -= n;
-     *     }
-     * }
-     *
+     * if (r < 0) r += b^(k + 1)
+     * while (r >= modulus) r -= modulus
      * @endcode
      *
-     * where:
-     * - x is the current value.
-     * - n is the modulus.
-     * - b is the internal limb base (2^BitWidth()).
-     * - k is the number of limbs used by the modulus.
-     * - mu is the Barrett reciprocal.
+     * @param[in] modulus Nonzero modulus used for the reduction.
+     * @param[in] mu Precomputed Barrett reciprocal for exactly this modulus.
      *
-     * @param mu Precomputed Barrett reciprocal for the modulus.
-     * @param modulus Divisor used for the reduction.
-     *
-     * @note The input value must be less than b^(2k), where k is the number
-     *       of limbs in the modulus and b = 2^BitWidth().
+     * @pre @p modulus must not be zero.
+     * @pre @p mu must be the reciprocal computed for @p modulus.
+     * @pre The input value must be less than @c b^(2k), where @c b is the
+     *      limb base and @c k is the number of active modulus limbs.
      */
     template <typename BigInt_T>
     void ReduceBarrett(const BigInt_T &modulus, const BigInt_T &mu) noexcept {
@@ -1548,11 +1659,12 @@ struct BigInt {
      * throughout the exponentiation, avoiding repeated division operations and
      * keeping all arithmetic within the modular domain.
      *
-     * @param exponent Exponent value. Modified during processing.
-     * @param modulus Modulus used for reduction operations.
+     * @param[in,out] exponent Exponent, consumed by repeated right shifts.
+     * @param[in] modulus Nonzero modulus used for reduction.
      *
-     * @note If exponent is zero, the result is one.
-     * @note The current value is treated as the base value.
+     * @note The current value is the base and is replaced by the result.
+     * @note A zero exponent leaves the current value set to one; no final
+     *       reduction is performed in that case.
      * @note Barrett reduction requires:
      *
      *           0 ≤ x < b^(2k)
@@ -1560,8 +1672,9 @@ struct BigInt {
      *       where b is the limb base and k is the number of limbs in the
      *       modulus.
      *
-     * @warning The exponent is consumed during processing and will be modified.
-     *          Make a copy before calling if the original value must be preserved.
+     * @pre @p modulus must not be zero.
+     * @warning The exponent is consumed during processing. Copy it first if
+     *          its original value must be preserved.
      */
     void ModExpBarrett(BigInt &exponent, const BigInt &modulus) {
         // using BiggerBigInt = BigInt<Number_T, (TotalBitWidth() + BitWidth())>;
@@ -1620,14 +1733,15 @@ struct BigInt {
      * wider BigInt type is used internally to hold multiplication results
      * prior to reduction.
      *
-     * @param exponent Exponent value. Modified during processing.
-     * @param modulus Modulus used for reduction operations.
+     * @param[in,out] exponent Exponent, consumed by repeated right shifts.
+     * @param[in] modulus Nonzero modulus used for reduction.
      *
-     * @note If exponent is zero, the result is one.
-     * @note The current value is treated as the base value.
-     *
-     * @warning The exponent is consumed during processing and will be modified.
-     *          Make a copy before calling if the original value must be preserved.
+     * @note The current value is the base and is replaced by the result.
+     * @note A zero exponent leaves the current value set to one; no final
+     *       reduction is performed in that case.
+     * @pre @p modulus must not be zero.
+     * @warning The exponent is consumed during processing. Copy it first if
+     *          its original value must be preserved.
      */
     void ModExp(BigInt &exponent, const BigInt &modulus) noexcept {
         // using BiggerBigInt = BigInt<Number_T, (TotalBitWidth() + BitWidth())>;
@@ -1680,8 +1794,10 @@ struct BigInt {
      * A temporary wider BigInt type is used internally to hold the
      * multiplication result before modular reduction.
      *
-     * @param right Right-hand multiplicand.
-     * @param modulus Modulus used for reduction.
+     * @param[in] right Right-hand multiplicand.
+     * @param[in] modulus Nonzero modulus used for reduction.
+     *
+     * @pre @p modulus must not be zero.
      */
     void ModMul(const BigInt &right, const BigInt &modulus) noexcept {
         using BiggerBigInt = BigInt<Number_T, (TotalBitWidth() * 2U)>;
@@ -1705,17 +1821,14 @@ struct BigInt {
      * The multiplication is performed using a temporary wider BigInt type
      * to preserve the full product before reduction.
      *
-     * @param right Right-hand multiplicand.
-     * @param modulus Modulus used for reduction.
-     * @param mu Barrett reciprocal computed for the supplied modulus.
+     * @param[in] right Right-hand multiplicand.
+     * @param[in] modulus Nonzero modulus used for reduction.
+     * @param[in] mu Barrett reciprocal computed for exactly this modulus.
      *
-     * @note The Barrett reciprocal must be computed from the same modulus.
-     * @note Barrett reduction requires:
-     *
-     *           0 ≤ (this * right) < b^(2k)
-     *
-     *       where b is the limb base and k is the number of limbs in the
-     *       modulus.
+     * @pre @p modulus must not be zero.
+     * @pre @p mu must correspond to @p modulus.
+     * @pre The full product must be less than @c b^(2k), where @c b is the
+     *      limb base and @c k is the number of active modulus limbs.
      */
     void ModMulBarrett(const BigInt &right, const BigInt &modulus, const BigInt &mu) noexcept {
         using BiggerBigInt = BigInt<Number_T, (TotalBitWidth() * 2U)>;
@@ -1742,13 +1855,12 @@ struct BigInt {
      * until the right-hand operand becomes zero. At that point, the current
      * value contains the greatest common divisor of the original operands.
      *
-     * @param remainder Temporary BigInt used to store intermediate remainders.
-     *                  Its contents are overwritten during the computation.
-     * @param right The second operand. Its value is replaced by successive
-     *              remainders during the computation.
+     * @param[out] remainder Scratch BigInt for intermediate remainders. Its
+     *                       previous value is overwritten.
+     * @param[in,out] right Second operand; replaced by successive remainders.
      *
-     * @note Both the current value and @p right are modified.
-     * @note Upon completion, the current value contains the GCD.
+     * @note The current value and @p right are modified. On completion, the
+     *       current value contains the GCD and @p right is zero.
      */
     void GCD(BigInt &remainder, BigInt &right) noexcept {
         // Iterative Euclidean algorithm.
@@ -1772,11 +1884,11 @@ struct BigInt {
      *
      * A temporary remainder value is allocated internally.
      *
-     * @param right Right-hand operand. Its value is consumed and replaced with
-     *              intermediate remainders during the computation.
+     * @param[in,out] right Right-hand operand; replaced by successive
+     *                      remainders during the computation.
      *
-     * @note Upon completion, the current value contains the GCD.
-     * @note The value of @p right is modified.
+     * @note On completion, the current value contains the GCD and @p right
+     *       is zero.
      */
     void GCD(BigInt &right) noexcept {
         BigInt remainder{};
@@ -1796,11 +1908,13 @@ struct BigInt {
      * A temporary wider BigInt is used to preserve the full multiplication
      * result before division.
      *
-     * @param right Right-hand operand. Its value is consumed during the GCD
-     *              computation and becomes zero upon completion.
+     * @param[in,out] right Right-hand operand. It is consumed by the GCD
+     *                      calculation when the current value is nonzero.
      *
-     * @note Both the current value and @p right are modified.
-     * @note If the current value is zero, the result remains zero.
+     * @note If the current value is nonzero, both operands are modified, the
+     *       current value becomes the LCM, and @p right becomes zero.
+     * @note If the current value is zero, this function returns without
+     *       modifying @p right; the current value remains zero.
      */
     void LCM(BigInt &right) noexcept {
         using BiggerBigInt = BigInt<Number_T, (TotalBitWidth() * 2U)>;
@@ -1850,13 +1964,14 @@ struct BigInt {
      *
      * @note On success, the current value contains the modular inverse.
      *
-     * @note If no modular inverse exists, the current value is left containing
-     *       the greatest common divisor of the original value and modulus.
+     * @note For a nonzero modulus, if no inverse exists, the current value is
+     *       left containing the GCD of the original value and the modulus.
+     * @note If the modulus is zero, the function returns false without
+     *       attempting the computation.
      *
-     * @warning A modulus of zero is invalid and always returns false.
-     *
-     * @warning The modular inverse is defined only when the original value
-     *          and the modulus are coprime.
+     * @pre @p modulus must be nonzero for an inverse to be defined.
+     * @note An inverse exists exactly when the original value and modulus
+     *       are coprime.
      */
     bool ModInverse(const BigInt &modulus) noexcept {
         using BiggerBigInt = BigInt<Number_T, (TotalBitWidth() * 2U)>;
@@ -1987,12 +2102,12 @@ struct BigInt {
      * a * X + b * Y = gcd(a, b)
      * @endcode
      *
-     * @param right Right-hand operand. Its value is consumed during the
-     *              computation and becomes zero upon completion.
-     * @param X Receives the Bézout coefficient associated with the original
-     *          value of the current object.
-     * @param Y Receives the Bézout coefficient associated with the original
-     *          value of @p right.
+     * @param[in,out] right Right-hand operand; replaced by successive
+     *                      remainders and zeroed on completion.
+     * @param[out] X Receives the signed Bézout coefficient for the original
+     *               value of the current object.
+     * @param[out] Y Receives the signed Bézout coefficient for the original
+     *               value of @p right.
      *
      * @note Both operands are modified.
      *
@@ -2113,10 +2228,11 @@ struct BigInt {
     }
 
     /**
-     * @brief Shifts this BigInt right by the specified number of bits.
-     * @param offset Number of bits to shift.
+     * @brief Shifts this BigInt right by a specified number of bits.
+     * @param offset Number of bit positions to shift.
      *
-     * Bits are shifted right across all limbs, and higher zero limbs are trimmed.
+     * Bits move toward the least-significant end. Bits shifted out of the
+     * value are discarded, and unused high zero limbs are removed.
      */
     void ShiftRight(SizeT32 offset) noexcept {
         // If shifting more than one limb, move limb contents down
@@ -2169,11 +2285,13 @@ struct BigInt {
     }
 
     /**
-     * @brief Shifts this BigInt left by the specified number of bits.
-     * @param offset Number of bits to shift.
+     * @brief Shifts this BigInt left by a specified number of bits.
+     * @param offset Number of bit positions to shift.
      *
-     * Bits are shifted left across all limbs, expanding the BigInt as needed.
-     * If shifting beyond the maximum storage, the result is zero.
+     * Bits move toward the most-significant end. The active limb range grows
+     * when capacity is available. Bits shifted beyond the fixed storage
+     * capacity are discarded; the result becomes zero only when all set bits
+     * are shifted out of the available range.
      */
     void ShiftLeft(SizeT32 offset) noexcept {
         // If shifting by one or more full limbs, move the data up
@@ -2264,10 +2382,11 @@ struct BigInt {
     }
 
     /**
-     * @brief Finds the index of the last set bit (most significant) in this BigInt.
-     * @return The bit position of the most significant set bit.
+     * @brief Finds the bit index of the most-significant set bit.
+     * @return Zero-based position of the highest set bit.
      *
-     * Uses the highest non-zero limb and computes the position of its highest set bit.
+     * Uses the highest active limb to determine the bit position.
+     * @pre The BigInt value must be nonzero.
      */
     QENTEM_INLINE SizeT32 FindLastBit() const noexcept {
         // Bit index is (limb index * bits per limb) + offset within limb
@@ -2301,7 +2420,8 @@ struct BigInt {
     /**
      * @brief Sets this BigInt to zero.
      *
-     * Clears all limbs and resets the index.
+     * Clears the previously active limbs and resets the active index to zero.
+     * Storage above the previous active range is not required to be cleared.
      */
     QENTEM_INLINE void Clear() noexcept {
         // Zero out all used limbs from highest down to zero
@@ -2388,36 +2508,46 @@ struct BigInt {
     }
 
     /**
-     * @brief Sets the highest limb index in use.
-     * @param index The new highest index.
+     * @brief Sets the active highest-limb index without normalizing storage.
+     * @param index New highest active limb index; must not exceed MaxIndex().
      *
-     * This function does not zero any unused higher limbs.
+     * This function only changes the index. It does not initialize limbs,
+     * clear inactive storage, or verify that the selected highest limb is
+     * nonzero. The caller is responsible for maintaining the storage invariant.
      */
     QENTEM_INLINE void SetIndex(SizeT32 index) noexcept {
         index_ = index;
     }
 
     /**
-     * @brief Returns a mutable pointer to the underlying storage array.
-     * @return Pointer to storage_ array.
+     * @brief Returns mutable access to the limb storage.
+     * @return Pointer to the first limb in little-endian limb order.
+     *
+     * Direct writes can invalidate the active-index invariant. Use SetIndex()
+     * when extending the active range, then Normalize() when high active limbs
+     * may be zero.
      */
     QENTEM_INLINE Number_T *Storage() noexcept {
         return storage_;
     }
 
     /**
-     * @brief Returns a const pointer to the underlying storage array.
-     * @return Const pointer to storage_ array.
+     * @brief Returns read-only access to the limb storage.
+     * @return Pointer to the first limb in little-endian limb order.
      */
     QENTEM_INLINE const Number_T *Storage() const noexcept {
         return storage_;
     }
 
     /**
-     * @brief Copies the value from another BigInt.
-     * @tparam src The source BigInt to copy from.
+     * @brief Copies another BigInt value into this object.
+     * @tparam BigInt_T Type of the source BigInt.
+     * @param src Source value to copy.
      *
-     * Copies all active limbs and zeros out any unused higher limbs.
+     * Copies as many active source limbs as fit in this object's capacity,
+     * clears any previously active destination limbs not overwritten, and
+     * updates the active index. If the source is wider than the destination,
+     * the most-significant excess limbs are discarded.
      */
     template <typename BigInt_T>
     void Copy(const BigInt_T &src) noexcept {
@@ -2440,23 +2570,23 @@ struct BigInt {
     }
 
     /**
-     * @brief Copies a range of limbs from a source BigInt.
+     * @brief Copies an available range of source limbs to the start of this value.
      *
-     * Copies @p count limbs starting at @p index from the source BigInt and
-     * stores them starting at limb index 0 in the destination BigInt.
+     * Copies up to @p count limbs beginning at source limb @p index and places
+     * the copied limbs at destination limb zero onward. Copying stops when the
+     * source active range or destination capacity is reached. Previously active
+     * destination limbs beyond the copied range are cleared.
      *
-     * Example:
+     * Example: source limbs [11, 22, 33, 44, 55] and CopyRange(src, 2, 3)
+     * produce destination limbs [33, 44, 55].
      *
-     * Source:
-     *     [11, 22, 33, 44, 55]
+     * @tparam BigInt_T Type of the source BigInt.
+     * @param[in] src Source value.
+     * @param[in] index First source limb to copy.
+     * @param[in] count Maximum number of limbs to copy.
      *
-     * CopyRange(src, 2, 3):
-     *     [33, 44, 55]
-     *
-     * @tparam BigInt_T Source BigInt type.
-     * @param[in] src Source BigInt.
-     * @param[in] index Starting limb index.
-     * @param[in] count Number of limbs to copy.
+     * @note This function does not normalize the copied range; the caller
+     *       should call Normalize() if the last copied limb may be zero.
      */
     template <typename BigInt_T>
     void CopyRange(const BigInt_T &src, SizeT32 index, const SizeT32 count) noexcept {
@@ -2530,8 +2660,8 @@ struct BigInt {
      * @brief Internal helper to perform an arithmetic or bitwise operation on this BigInt and a (possibly wider)
      * integer type.
      * @tparam Operation The operation to perform (Set, Or, And, Add, Subtract).
-     * @tparam N_Number_T The input type, may be wider than the BigInt limb type.
-     * @param number The value to use in the operation.
+     * @tparam N_Number_T Nonnegative integer input type, possibly wider than a limb.
+     * @param number Nonnegative value to use in the operation.
      *
      * Handles wide integer input by operating on each limb-sized chunk.
      * Used by assignment and compound operators for in-place modification.
@@ -2632,25 +2762,26 @@ struct BigInt {
     }
 
     /**
-     * @brief Internal storage for BigInt limbs.
+     * @brief Fixed-capacity limb storage, in least-significant-limb-first order.
      *
-     * Each element represents a fixed-width chunk ("limb") of the overall value.
-     * Size is determined by MaxIndex() + 1 to cover all requested bits.
+     * Each element stores one Number_T-sized chunk. The array contains
+     * MaxIndex() + 1 limbs and therefore covers TotalBitWidth() bits.
      */
     Number_T storage_[MaxIndex() + Number_T{1}];
 
     /**
-     * @brief Highest non-zero limb index currently used.
+     * @brief Highest active limb index; zero also represents the zero value.
      */
     SizeT32 index_{0};
 };
 
 /**
- * @brief Provides 16-bit (double 8-bit) arithmetic for small-limb BigInts.
+ * @brief Implements double-width arithmetic for 8-bit limbs.
  *
- * Used internally for division and multiplication with 8-bit storage types.
- * Combines two 8-bit limbs into a 16-bit value for carry handling.
- * @tparam Number_T The base type for a single limb (e.g., uint8_t).
+ * A native 16-bit integer is used to hold the combined dividend and the full
+ * product of two 8-bit limbs.
+ *
+ * @tparam Number_T Unsigned 8-bit limb type.
  */
 template <typename Number_T>
 struct DoubleWidthArithmetic<Number_T, 8U> {
@@ -2658,10 +2789,10 @@ struct DoubleWidthArithmetic<Number_T, 8U> {
      * @brief Divides a combined 16-bit value (dividend_high:dividend_low) by divisor.
      * @param[in,out] dividend_high The high 8 bits, replaced with the new high (remainder).
      * @param[in,out] dividend_low  The low 8 bits, replaced with the new low (quotient).
-     * @param divisor  The divisor.
-     * @param         (unused) Shift value, required by interface.
-     *
-     * Packs two 8-bit values into 16 bits, divides, then splits result.
+     * @param divisor Nonzero divisor.
+     * @pre @p dividend_high must be less than @p divisor so the quotient fits
+     *      in one limb.
+     * @note The final normalization-shift argument is unused by this backend.
      */
     QENTEM_INLINE static void Divide(Number_T &dividend_high, Number_T &dividend_low, const Number_T divisor,
                                      SizeT32) noexcept {
@@ -2691,6 +2822,11 @@ struct DoubleWidthArithmetic<Number_T, 8U> {
         return static_cast<Number_T>(number16 >> shift_); // Return upper 8 bits as carry
     }
 
+    /**
+     * @brief Squares an 8-bit limb and returns the upper half of the product.
+     * @param[in,out] number Limb to square; replaced by the low 8 product bits.
+     * @return High 8 bits of the 16-bit square.
+     */
     QENTEM_INLINE static Number_T Square(Number_T &number) noexcept {
         return Multiply(number, number);
     }
@@ -2700,11 +2836,12 @@ struct DoubleWidthArithmetic<Number_T, 8U> {
 };
 
 /**
- * @brief Provides 32-bit (double 16-bit) arithmetic for small-limb BigInts.
+ * @brief Implements double-width arithmetic for 16-bit limbs.
  *
- * Used internally for division and multiplication with 16-bit storage types.
- * Combines two 16-bit limbs into a 32-bit value for carry handling.
- * @tparam Number_T The base type for a single limb (e.g., uint16_t).
+ * A native 32-bit integer is used to hold the combined dividend and the full
+ * product of two 16-bit limbs.
+ *
+ * @tparam Number_T Unsigned 16-bit limb type.
  */
 template <typename Number_T>
 struct DoubleWidthArithmetic<Number_T, 16U> {
@@ -2712,10 +2849,10 @@ struct DoubleWidthArithmetic<Number_T, 16U> {
      * @brief Divides a combined 32-bit value (dividend_high:dividend_low) by divisor.
      * @param[in,out] dividend_high The high 16 bits, replaced with new high (remainder).
      * @param[in,out] dividend_low  The low 16 bits, replaced with new low (quotient).
-     * @param divisor  The divisor.
-     * @param         (unused) Shift value, required by interface.
-     *
-     * Packs two 16-bit values into 32 bits, divides, then splits result.
+     * @param divisor Nonzero divisor.
+     * @pre @p dividend_high must be less than @p divisor so the quotient fits
+     *      in one limb.
+     * @note The final normalization-shift argument is unused by this backend.
      */
     QENTEM_INLINE static void Divide(Number_T &dividend_high, Number_T &dividend_low, const Number_T divisor,
                                      SizeT32) noexcept {
@@ -2745,6 +2882,11 @@ struct DoubleWidthArithmetic<Number_T, 16U> {
         return static_cast<Number_T>(number32 >> shift_); // Return high 16 bits as carry
     }
 
+    /**
+     * @brief Squares a 16-bit limb and returns the upper half of the product.
+     * @param[in,out] number Limb to square; replaced by the low 16 product bits.
+     * @return High 16 bits of the 32-bit square.
+     */
     QENTEM_INLINE static Number_T Square(Number_T &number) noexcept {
         return Multiply(number, number);
     }
@@ -2754,22 +2896,31 @@ struct DoubleWidthArithmetic<Number_T, 16U> {
 };
 ////////////////////////////////////////////////////
 /**
- * @brief Provides 64-bit (double 32-bit) arithmetic for medium-limb BigInts.
+ * @brief Implements double-width arithmetic for 32-bit limbs.
  *
- * Used internally for division and multiplication with 32-bit storage types.
- * Combines two 32-bit limbs into a 64-bit value for carry handling.
- * @tparam Number_T The base type for a single limb (e.g., uint32_t).
+ * On targets with 64-bit pointer width, a native 64-bit integer is used for
+ * the combined dividend and full product. On 32-bit targets, the implementation
+ * delegates to half-limb fallback routines so it does not depend on a native
+ * 64-bit intermediate operation.
+ *
+ * @tparam Number_T Unsigned 32-bit limb type.
  */
 template <typename Number_T>
 struct DoubleWidthArithmetic<Number_T, 32U> {
     /**
-     * @brief Divides a combined 64-bit value (dividend_high:dividend_low) by divisor.
-     * @param[in,out] dividend_high The high 32 bits, replaced with the new high (remainder).
-     * @param[in,out] dividend_low  The low 32 bits, replaced with the new low (quotient).
-     * @param divisor  The divisor.
-     * @param         (unused) Shift value, required by interface.
+     * @brief Divides a two-limb 64-bit dividend by a 32-bit divisor.
      *
-     * Packs two 32-bit values into 64 bits, divides, then splits result.
+     * On targets with 64-bit pointer width, the limbs are combined into a
+     * native 64-bit value and divided directly. On 32-bit targets, a half-limb
+     * fallback performs the division without relying on native 64-bit division.
+     *
+     * @param[in,out] dividend_high High 32-bit dividend limb; replaced by the remainder.
+     * @param[in,out] dividend_low Low 32-bit dividend limb; replaced by the quotient.
+     * @param[in] divisor Nonzero 32-bit divisor.
+     * @param[in] initial_shift Normalization shift forwarded to the 32-bit fallback.
+     * @pre @p divisor must be nonzero.
+     * @pre @p dividend_high must be less than @p divisor so the quotient fits
+     *      in one 32-bit limb.
      */
     QENTEM_INLINE static void Divide(Number_T &dividend_high, Number_T &dividend_low, const Number_T divisor,
                                      const SizeT32 initial_shift) noexcept {
@@ -2809,30 +2960,15 @@ struct DoubleWidthArithmetic<Number_T, 32U> {
     }
 
     /**
-     * @brief Squares a limb value and returns the upper half of the result.
+     * @brief Squares a 32-bit limb and returns the upper half of the result.
      *
-     * Computes:
+     * On return, @p number contains the low 32 bits and the return value
+     * contains the high 32 bits of the 64-bit square. A 32-bit target uses
+     * the half-limb fallback; a target with 64-bit pointer width uses the
+     * 64-bit intermediate multiplication path.
      *
-     *     number = number * number
-     *
-     * On return:
-     *
-     *     number  = lower half of the square
-     *     return  = upper half of the square
-     *
-     * yielding the full double-width result:
-     *
-     *     (return << 32) | number
-     *
-     * On 32-bit systems, the operation is performed using the 64-bit
-     * DoubleWidthArithmetic specialization to obtain the required
-     * double-width intermediate result. On 64-bit systems, the
-     * general multiplication routine is used.
-     *
-     * @param[in,out] number Limb value to square. Replaced with the lower
-     *                       half of the square result.
-     *
-     * @return Upper half of the square result.
+     * @param[in,out] number Limb to square; replaced by the low 32 product bits.
+     * @return High 32 bits of the square.
      */
     QENTEM_INLINE static Number_T Square(Number_T &number) noexcept {
         if constexpr (!QentemConfig::Has64BitPointers) {
@@ -2847,23 +2983,155 @@ struct DoubleWidthArithmetic<Number_T, 32U> {
 };
 ////////////////////////////////////////////////////
 /**
- * @brief Double-width arithmetic for 64-bit limbs (128-bit intermediate math).
+ * @brief Double-width arithmetic backend for 64-bit limbs.
  *
- * This specialization is used by BigInt for division and multiplication when each limb
- * is 64 bits wide (e.g., `uint64_t`). It implements core arithmetic operations on a
- * two-limb value, allowing full-precision multi-limb math on platforms that do not
- * provide native 128-bit arithmetic.
+ * This specialization provides 128-bit intermediate multiplication and
+ * 128-by-64-bit division for BigInt operations without requiring a compiler
+ * 128-bit integer type. On GCC and Clang x86-64, multiplication and division
+ * use the baseline MULQ and DIVQ instructions. On GCC and Clang AArch64,
+ * multiplication uses MUL and UMULH while division uses the portable
+ * fallback. RV64 builds with the M or Zmmul extension use MUL and MULHU;
+ * division uses the portable fallback. Other targets use the portable
+ * half-limb arithmetic.
  *
- * The division implementation uses divisor normalization, quotient estimation,
- * and correction techniques to perform 128-bit by 64-bit division using only
- * native-width operations. The multiplication implementation computes the full
- * 128-bit product by splitting operands into half-width components and combining
- * the partial results.
+ * The architecture-specific paths are selected at compile time. The x86-64
+ * and AArch64 paths use baseline instructions; the RV64 path is compiled only
+ * when the target enables the M or Zmmul extension. No BMI2 support is needed.
  *
- * @tparam Number_T The unsigned integer type for one limb (must be 64 bits wide).
+ * @tparam Number_T Unsigned 64-bit limb type.
  */
 template <typename Number_T>
 struct DoubleWidthArithmetic<Number_T, 64U> {
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+    /**
+     * @brief Performs division of a 128-bit integer by a 64-bit divisor.
+     *
+     * Divides the 128-bit dividend formed by @p dividend_high:@p dividend_low
+     * using the native x86-64 DIVQ instruction.
+     *
+     * Stores the 64-bit quotient in @p dividend_low and the remainder in
+     * @p dividend_high.
+     *
+     * Unlike the software implementation, hardware division requires no
+     * divisor normalization or quotient estimation.
+     *
+     * @note Requires x86-64 architecture.
+     * @param[in,out] dividend_high The upper half of the dividend; replaced
+     *                              with the remainder.
+     * @param[in,out] dividend_low The lower half of the dividend; replaced
+     *                             with the quotient.
+     * @param[in] divisor Nonzero 64-bit divisor.
+     *
+     * @pre @p divisor must be nonzero.
+     * @pre @p dividend_high must be less than @p divisor so the quotient
+     *      fits in 64 bits.
+     * @note The final normalization-shift argument is ignored by DIVQ.
+     */
+    static void DivideX86(Number_T &dividend_high, Number_T &dividend_low, const Number_T divisor,
+                          const SizeT32) noexcept {
+        Number_T quotient;
+        Number_T remainder;
+
+        __asm__("divq %2"
+                : "=&a"(quotient), "=&d"(remainder)
+                : "rm"(divisor), "0"(dividend_low), "1"(dividend_high)
+                : "cc");
+
+        dividend_low  = static_cast<Number_T>(quotient);
+        dividend_high = static_cast<Number_T>(remainder);
+    }
+
+    /**
+     * @brief Performs 128-bit multiplication using two 64-bit operands.
+     *
+     * Multiplies @p number by @p multiplier using the native x86-64 MULQ
+     * instruction, storing the lower 64 bits of the result in @p number
+     * and returning the upper 64 bits.
+     *
+     * MULQ uses RAX as the implicit first operand and stores the full
+     * 128-bit product in RDX:RAX.
+     *
+     * @param[in,out] number The left operand. Replaced with the lower 64 bits of the result.
+     * @param multiplier The right operand.
+     * @return The upper 64 bits of the result.
+     */
+    static Number_T MultiplyX86(Number_T &number, Number_T multiplier) noexcept {
+        Number_T low;
+        Number_T high;
+
+        __asm__("mulq %[multiplier]" : "=&a"(low), "=&d"(high) : "0"(number), [multiplier] "rm"(multiplier) : "cc");
+
+        number = static_cast<Number_T>(low);
+
+        return static_cast<Number_T>(high);
+    }
+#endif
+
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+    /**
+     * @brief Performs 128-bit multiplication using two 64-bit operands.
+     *
+     * Multiplies @p number by @p multiplier using the native AArch64 MUL
+     * and UMULH instructions, storing the lower 64 bits of the result
+     * in @p number and returning the upper 64 bits.
+     *
+     * MUL calculates the lower half, while UMULH calculates the upper
+     * half of the 128-bit product.
+     *
+     * @param[in,out] number The left operand. Replaced with the lower 64 bits of the result.
+     * @param multiplier The right operand.
+     * @return The upper 64 bits of the result.
+     */
+    static Number_T MultiplyARM64(Number_T &number, Number_T multiplier) noexcept {
+        Number_T low;
+        Number_T high;
+
+        const Number_T a = number;
+        const Number_T b = multiplier;
+
+        __asm__("mul   %0, %2, %3\n\t"
+                "umulh %1, %2, %3"
+                : "=&r"(low), "=&r"(high)
+                : "r"(a), "r"(b));
+
+        number = static_cast<Number_T>(low);
+
+        return static_cast<Number_T>(high);
+    }
+#endif
+
+#if defined(__riscv) && defined(__riscv_xlen) && (__riscv_xlen == 64) && defined(__riscv_mul) &&                       \
+    (defined(__GNUC__) || defined(__clang__))
+
+    /**
+     * @brief Performs 128-bit multiplication using two 64-bit operands.
+     *
+     * Multiplies @p number by @p multiplier using the RV64 MULHU and MUL
+     * instructions, storing the lower 64 bits of the product in @p number
+     * and returning the upper 64 bits. The high-half instruction is issued
+     * first, as recommended by the RISC-V ISA for implementations that can
+     * fuse the pair.
+     *
+     * @note Requires RV64 with the M or Zmmul extension.
+     * @param[in,out] number Left operand; replaced by the low 64 product bits.
+     * @param[in] multiplier Right operand.
+     * @return High 64 bits of the 128-bit product.
+     */
+    static Number_T MultiplyRISCV64(Number_T &number, Number_T multiplier) noexcept {
+        const Number_T a = number;
+        Number_T       low;
+        Number_T       high;
+
+        __asm__("mulhu %1, %2, %3\n\t"
+                "mul   %0, %2, %3"
+                : "=&r"(low), "=&r"(high)
+                : "r"(a), "r"(multiplier));
+
+        number = low;
+        return high;
+    }
+#endif
+
     /**
      * @brief Performs division of a 128-bit integer by a 64-bit divisor.
      *
@@ -2875,8 +3143,13 @@ struct DoubleWidthArithmetic<Number_T, 64U> {
      *
      * @param[in,out] dividend_high The upper half of the dividend and resulting remainder.
      * @param[in,out] dividend_low  The lower half of the dividend and resulting quotient.
-     * @param divisor The divisor.
-     * @param initial_shift Normalization shift used to align the divisor's highest set bit.
+     * @param divisor Nonzero 64-bit divisor.
+     * @param initial_shift Number of leading-zero positions used to normalize
+     *                      the divisor for the quotient-estimation algorithm.
+     *
+     * @pre @p divisor must be nonzero.
+     * @pre @p dividend_high must be less than @p divisor so the quotient fits
+     *      in one limb.
      *
      * Algorithm overview:
      *   1. Normalize the divisor and dividend.
@@ -2885,22 +3158,8 @@ struct DoubleWidthArithmetic<Number_T, 64U> {
      *   4. Restore the remainder to its original scale.
      *   5. Handle carry and overflow corrections.
      */
-    static void Divide(Number_T &dividend_high, Number_T &dividend_low, const Number_T divisor,
-                       const SizeT32 initial_shift) noexcept {
-#ifdef QENTEM_HAS_INT128
-        unsigned __int128 dividend128{dividend_high}; // Pack high 64 bits
-        dividend128 <<= 64U;                          // Shift to high dword
-        dividend128 |= dividend_low;                  // Add in low 64 bits
-
-        const unsigned __int128 tmp128 = dividend128;
-        dividend128                    = static_cast<Number_T>(tmp128 / divisor); // New quotient in low
-        dividend_high                  = static_cast<Number_T>(tmp128 % divisor); // New remainder in high
-        dividend_low                   = static_cast<Number_T>(dividend128);
-
-        (void)initial_shift;
-#else
-        constexpr Number_T OVERFLOW_DIVIDEND = (Number_T{1} << (width_ - 1U));
-
+    static void DivideFallback(Number_T &dividend_high, Number_T &dividend_low, const Number_T divisor,
+                               const SizeT32 initial_shift) noexcept {
         // Preserve the remainder from the initial low-limb division.
         Number_T tmp         = dividend_low;
         dividend_low         = (tmp / divisor);
@@ -2990,13 +3249,10 @@ struct DoubleWidthArithmetic<Number_T, 64U> {
         const Number_T original_dividend_high = dividend_high;
         dividend_high += carry;
 
-        // If adding the carried remainder overflows, adjust both the
-        // remainder and quotient accordingly.
+        // The sum wrapped past 2^64, which can only happen when divisor > 2^63.
+        // The true remainder is (wrapped + 2^64) - divisor; because it is below
+        // divisor, one wrapping subtraction produces the correct remainder.
         if (original_dividend_high > dividend_high) {
-            // The remainder addition overflowed 64 bits, which is only possible when
-            // divisor > 2^63. The actual remainder is dividend_high + 2^64 - divisor.
-            // Subtracting divisor with unsigned wraparound produces the correct remainder.
-            // Increment the quotient to account for the additional divisor.
             dividend_high -= divisor;
             ++dividend_low;
         }
@@ -3015,30 +3271,75 @@ struct DoubleWidthArithmetic<Number_T, 64U> {
         // tmp = static_cast<Number_T>(dividend_high >= divisor);
         // dividend_high -= (divisor & (static_cast<Number_T>(0) - tmp));
         // dividend_low += tmp;
+    }
+
+    /**
+     * @brief Multiplies two 64-bit limbs and adds an incoming carry.
+     *
+     * Computes @p number * @p multiplier + @p carry as a 128-bit value.
+     * The low half replaces @p number and the high half is returned. GCC/Clang
+     * x86-64 uses MULQ followed by ADDQ/ADCQ; AArch64 uses MUL/UMULH followed
+     * by ADDS/ADC. Other targets combine the selected multiplication backend
+     * with portable carry detection.
+     *
+     * @param[in,out] number Left operand; replaced by the low 64 result bits.
+     * @param[in] multiplier Right operand.
+     * @param[in] carry Carry-in from the previous limb product.
+     * @return High 64 bits of the multiply-accumulate result.
+     */
+    static Number_T MultiplyAdd(Number_T &number, Number_T multiplier, Number_T carry) noexcept {
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+        Number_T low;
+        Number_T high;
+
+        __asm__("mulq %[multiplier]\n\t"
+                "addq %[carry], %%rax\n\t"
+                "adcq $0, %%rdx"
+                : "=&a"(low), "=&d"(high)
+                : "0"(number), [multiplier] "rm"(multiplier), [carry] "rm"(carry)
+                : "cc");
+
+        number = low;
+        return high;
+#elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+        const Number_T a = number;
+        Number_T       low;
+        Number_T       high;
+
+        __asm__("mul   %0, %2, %3\n\t"
+                "umulh %1, %2, %3\n\t"
+                "adds  %0, %0, %4\n\t"
+                "adc   %1, %1, xzr"
+                : "=&r"(low), "=&r"(high)
+                : "r"(a), "r"(multiplier), "r"(carry)
+                : "cc");
+
+        number = low;
+        return high;
+#else
+        const Number_T high = Multiply(number, multiplier);
+        const Number_T low  = number;
+
+        number = static_cast<Number_T>(low + carry);
+        return static_cast<Number_T>(high + static_cast<Number_T>(number < low));
 #endif
     }
 
     /**
-     * @brief Performs 128-bit multiplication using two 64-bit operands.
+     * @brief Multiplies two 64-bit limbs using half-limb arithmetic.
      *
-     * Multiplies @p number by @p multiplier, storing the lower 64 bits of the
-     * result in @p number and returning the upper 64 bits.
+     * Computes the full 128-bit product without a native 128-bit integer type.
+     * Each operand is split into two half-width parts; the partial products and
+     * their carries are combined to reconstruct the result.
      *
-     * The operands are split into half-width components and multiplied as partial
-     * products. The partial results are then combined to reconstruct the full
-     * 128-bit product using only native-width arithmetic.
+     * On return, @p number contains the low 64 bits and the return value is
+     * the high 64 bits.
      *
-     * @param[in,out] number The left operand. Replaced with the lower 64 bits of the result.
-     * @param multiplier The right operand.
-     * @return The upper 64 bits of the result.
+     * @param[in,out] number Left operand; replaced by the low product half.
+     * @param[in] multiplier Right operand.
+     * @return High 64 bits of the product.
      */
-    static Number_T Multiply(Number_T &number, Number_T multiplier) noexcept {
-#ifdef QENTEM_HAS_INT128
-        unsigned __int128 number128{number};            // Promote to 128 bits
-        number128 *= multiplier;                        // 128-bit multiplication
-        number = static_cast<Number_T>(number128);      // Store low 64 bits
-        return static_cast<Number_T>(number128 >> 64U); // Return high 64 bits as carry
-#else
+    static Number_T MultiplyFallback(Number_T &number, Number_T multiplier) noexcept {
         // Split operands into low and high parts
         const Number_T number_low     = (number & mask_);
         Number_T       number_high    = number;
@@ -3067,7 +3368,6 @@ struct DoubleWidthArithmetic<Number_T, 64U> {
         number_high += multiplier_low;
 
         return number_high; // Return upper 64 bits
-#endif
     }
 
     /**
@@ -3087,13 +3387,7 @@ struct DoubleWidthArithmetic<Number_T, 64U> {
      *
      * @return Upper half of the square result.
      */
-    static Number_T Square(Number_T &number) noexcept {
-#ifdef QENTEM_HAS_INT128
-        unsigned __int128 number128{number};            // Promote to 128 bits
-        number128 *= number;                            // 128-bit multiplication
-        number = static_cast<Number_T>(number128);      // Store low 64 bits
-        return static_cast<Number_T>(number128 >> 64U); // Return high 64 bits as carry
-#else
+    static Number_T SquareFallback(Number_T &number) noexcept {
         Number_T       result2 = (number & mask_);
         const Number_T high    = (number >> shift_);
 
@@ -3116,6 +3410,76 @@ struct DoubleWidthArithmetic<Number_T, 64U> {
         number |= result1;
 
         return result2;
+    }
+
+    /**
+     * @brief Divides a two-limb 128-bit value by a 64-bit divisor.
+     *
+     * Selects DIVQ on GCC/Clang x86-64 and the portable division algorithm
+     * on other targets.
+     *
+     * @param[in,out] dividend_high High dividend limb; replaced by the remainder.
+     * @param[in,out] dividend_low Low dividend limb; replaced by the quotient.
+     * @param[in] divisor Nonzero divisor.
+     * @param[in] initial_shift Normalization shift used by the fallback backend;
+     *                          ignored by the x86-64 DIVQ backend.
+     * @pre @p divisor must be nonzero.
+     * @pre @p dividend_high must be less than @p divisor so the quotient fits
+     *      in one 64-bit limb.
+     */
+    QENTEM_INLINE static void Divide(Number_T &dividend_high, Number_T &dividend_low, const Number_T divisor,
+                                     const SizeT32 initial_shift) noexcept {
+#if (defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)))
+        DivideX86(dividend_high, dividend_low, divisor, initial_shift);
+#else
+        DivideFallback(dividend_high, dividend_low, divisor, initial_shift);
+#endif
+    }
+
+    /**
+     * @brief Multiplies two 64-bit limbs using the best compiled backend.
+     *
+     * Selects MUL plus UMULH on GCC/Clang AArch64, MULQ on GCC/Clang x86-64,
+     * MUL plus MULHU on supported GCC/Clang RV64 targets, or the portable
+     * half-limb implementation on other targets.
+     *
+     * @param[in,out] number Left operand; replaced by the low 64 product bits.
+     * @param[in] multiplier Right operand.
+     * @return High 64 bits of the 128-bit product.
+     */
+    static Number_T Multiply(Number_T &number, Number_T multiplier) noexcept {
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+        return MultiplyARM64(number, multiplier);
+#elif defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+        return MultiplyX86(number, multiplier);
+#elif defined(__riscv) && defined(__riscv_xlen) && (__riscv_xlen == 64) && defined(__riscv_mul) &&                     \
+    (defined(__GNUC__) || defined(__clang__))
+        return MultiplyRISCV64(number, multiplier);
+#else
+        return MultiplyFallback(number, multiplier);
+#endif
+    }
+
+    /**
+     * @brief Squares a 64-bit limb using the selected multiplication backend.
+     *
+     * AArch64, x86-64, and supported RV64 builds use their native double-width
+     * multiplication paths. Other targets use the specialized half-limb
+     * squaring algorithm.
+     *
+     * @param[in,out] number Operand to square; replaced by the low 64 bits.
+     * @return High 64 bits of the 128-bit square.
+     */
+    static Number_T Square(Number_T &number) noexcept {
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+        return MultiplyARM64(number, number);
+#elif defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+        return MultiplyX86(number, number);
+#elif defined(__riscv) && defined(__riscv_xlen) && (__riscv_xlen == 64) && defined(__riscv_mul) &&                     \
+    (defined(__GNUC__) || defined(__clang__))
+        return MultiplyRISCV64(number, number);
+#else
+        return SquareFallback(number);
 #endif
     }
 
