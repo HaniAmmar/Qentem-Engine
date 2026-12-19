@@ -1083,10 +1083,22 @@ struct Digit {
             number = Number_T(b_int);
             number <<= (RealNumberInfo_T::MantissaSize - bit);
         } else {
-            b_int >>= (bit - (RealNumberInfo_T::MantissaSize + 1U));
-            number = Number_T(b_int);
-            number += (number & Number_T{1});
-            number >>= 1U;
+            const SizeT32 discarded_bit_count = (bit - (RealNumberInfo_T::MantissaSize + 1U));
+            const bool has_sticky_bit = ((discarded_bit_count != 0U) && (b_int.FindFirstBit() < discarded_bit_count));
+
+            b_int >>= discarded_bit_count;
+
+            const Number_T significand_with_guard = Number_T(b_int);
+            const Number_T significand            = (significand_with_guard >> 1U);
+            const Number_T guard_bit              = (significand_with_guard & Number_T{1});
+            const Number_T retained_lsb           = (significand & Number_T{1});
+
+            // Round to nearest, ties to even: increment when the guard bit is set and either the retained LSB or sticky
+            // bit is set.
+            const Number_T round_up = (guard_bit & (retained_lsb | static_cast<Number_T>(has_sticky_bit)));
+
+            number = (significand + round_up);
+
             shifted += static_cast<SizeT32>(number > RealNumberInfo_T::MantissaWithLeadingBit);
         }
         //////////////////////////////////////////////////////////////
@@ -1296,7 +1308,6 @@ struct Digit {
                         break;
                     }
                 }
-
             } else {
                 stream.Write(DigitUtils::DigitChar::Zero);
 
