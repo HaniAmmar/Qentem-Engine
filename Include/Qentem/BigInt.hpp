@@ -2160,6 +2160,61 @@ struct BigInt {
     }
 
     /**
+     * @brief Accumulates two limb products and incoming carry limbs.
+     *
+     * Computes the three-limb sum of two limb products, an existing
+     * accumulator, a low-limb carry, and a carry entering the middle limb.
+     * The least-significant limb is written to @p low, the middle limb is
+     * returned, and the most-significant limb is written to @p upper.
+     * The result fits in three limbs for all unsigned limb inputs.
+     *
+     * @param[in] a First multiplicand of the first product.
+     * @param[in] b Second multiplicand of the first product.
+     * @param[in] c First multiplicand of the second product.
+     * @param[in] d Second multiplicand of the second product.
+     * @param[in] accumulator Existing low-limb value.
+     * @param[in] carry Incoming carry in the low limb.
+     * @param[in] carry_high Incoming carry in the middle limb.
+     * @param[out] low Receives the least-significant result limb.
+     * @param[out] upper Receives the most-significant result limb.
+     * @return Middle result limb.
+     *
+     * @pre @p low and @p upper must refer to distinct variables.
+     */
+    QENTEM_INLINE static Number_T MultiplyAdd(Number_T a, Number_T b, Number_T c, Number_T d, Number_T accumulator,
+                                              Number_T carry, Number_T carry_high, Number_T &low,
+                                              Number_T &upper) noexcept {
+        low             = a;
+        Number_T middle = DoubleWidthArithmetic<Number_T, BitWidth()>::MultiplyAdd(low, b, accumulator, carry);
+
+        Number_T       low_b  = c;
+        const Number_T high_b = DoubleWidthArithmetic<Number_T, BitWidth()>::Multiply(low_b, d);
+
+        const Number_T previous_low = low;
+        low                         = static_cast<Number_T>(low + low_b);
+        const Number_T low_carry    = static_cast<Number_T>(low < previous_low);
+
+        upper = 0;
+        {
+            const Number_T previous = middle;
+            middle                  = static_cast<Number_T>(middle + high_b);
+            upper += static_cast<Number_T>(middle < previous);
+        }
+        {
+            const Number_T previous = middle;
+            middle                  = static_cast<Number_T>(middle + carry_high);
+            upper += static_cast<Number_T>(middle < previous);
+        }
+        {
+            const Number_T previous = middle;
+            middle                  = static_cast<Number_T>(middle + low_carry);
+            upper += static_cast<Number_T>(middle < previous);
+        }
+
+        return middle;
+    }
+
+    /**
      * @brief Multiplies this BigInt by another BigInt and stores the low product limbs.
      *
      * Computes the product and writes the least-significant limbs that fit
@@ -5167,61 +5222,6 @@ struct BigInt {
         }
 
         result.Normalize();
-    }
-
-    /**
-     * @brief Accumulates two limb products and incoming carry limbs.
-     *
-     * Computes the three-limb sum of two limb products, an existing
-     * accumulator, a low-limb carry, and a carry entering the middle limb.
-     * The least-significant limb is written to @p low, the middle limb is
-     * returned, and the most-significant limb is written to @p upper.
-     * The result fits in three limbs for all unsigned limb inputs.
-     *
-     * @param[in] a First multiplicand of the first product.
-     * @param[in] b Second multiplicand of the first product.
-     * @param[in] c First multiplicand of the second product.
-     * @param[in] d Second multiplicand of the second product.
-     * @param[in] accumulator Existing low-limb value.
-     * @param[in] carry Incoming carry in the low limb.
-     * @param[in] carry_high Incoming carry in the middle limb.
-     * @param[out] low Receives the least-significant result limb.
-     * @param[out] upper Receives the most-significant result limb.
-     * @return Middle result limb.
-     *
-     * @pre @p low and @p upper must refer to distinct variables.
-     */
-    QENTEM_INLINE static Number_T multiplyAdd(Number_T a, Number_T b, Number_T c, Number_T d, Number_T accumulator,
-                                              Number_T carry, Number_T carry_high, Number_T &low,
-                                              Number_T &upper) noexcept {
-        low             = a;
-        Number_T middle = DoubleWidthArithmetic<Number_T, BitWidth()>::MultiplyAdd(low, b, accumulator, carry);
-
-        Number_T       low_b  = c;
-        const Number_T high_b = DoubleWidthArithmetic<Number_T, BitWidth()>::Multiply(low_b, d);
-
-        const Number_T previous_low = low;
-        low                         = static_cast<Number_T>(low + low_b);
-        const Number_T low_carry    = static_cast<Number_T>(low < previous_low);
-
-        upper = 0;
-        {
-            const Number_T previous = middle;
-            middle                  = static_cast<Number_T>(middle + high_b);
-            upper += static_cast<Number_T>(middle < previous);
-        }
-        {
-            const Number_T previous = middle;
-            middle                  = static_cast<Number_T>(middle + carry_high);
-            upper += static_cast<Number_T>(middle < previous);
-        }
-        {
-            const Number_T previous = middle;
-            middle                  = static_cast<Number_T>(middle + low_carry);
-            upper += static_cast<Number_T>(middle < previous);
-        }
-
-        return middle;
     }
 
     /**

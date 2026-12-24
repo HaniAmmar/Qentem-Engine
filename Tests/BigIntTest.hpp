@@ -4323,7 +4323,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Add(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{8}, __LINE__);
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
 
     // -5 + -3 = -8
     signed_a.Value    = 5U;
@@ -4334,7 +4334,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Add(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{8}, __LINE__);
-    test.IsEqual(signed_a.Negative, true, __LINE__);
+    test.IsTrue(signed_a.Negative, __LINE__);
 
     // +5 + -3 = +2
     signed_a.Value    = 5U;
@@ -4345,7 +4345,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Add(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
 
     // +3 + -5 = -2
     signed_a.Value    = 3U;
@@ -4356,7 +4356,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Add(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
-    test.IsEqual(signed_a.Negative, true, __LINE__);
+    test.IsTrue(signed_a.Negative, __LINE__);
 
     // +5 + -5 = 0
     signed_a.Value    = 5U;
@@ -4367,7 +4367,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Add(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{0}, __LINE__);
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
 
     // -0 + -5 = -5
     signed_a.Value    = 0U;
@@ -4378,7 +4378,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Add(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{5}, __LINE__);
-    test.IsEqual(signed_a.Negative, true, __LINE__);
+    test.IsTrue(signed_a.Negative, __LINE__);
 
     // +5 - +3 = +2
     signed_a.Value    = 5U;
@@ -4389,7 +4389,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Subtract(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
 
     // +3 - +5 = -2
     signed_a.Value    = 3U;
@@ -4400,7 +4400,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Subtract(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
-    test.IsEqual(signed_a.Negative, true, __LINE__);
+    test.IsTrue(signed_a.Negative, __LINE__);
 
     // -5 - +3 = -8
     signed_a.Value    = 5U;
@@ -4411,7 +4411,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Subtract(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{8}, __LINE__);
-    test.IsEqual(signed_a.Negative, true, __LINE__);
+    test.IsTrue(signed_a.Negative, __LINE__);
 
     // +5 - -3 = +8
     signed_a.Value    = 5U;
@@ -4422,7 +4422,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Subtract(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{8}, __LINE__);
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
 
     // -5 - -3 = -2
     signed_a.Value    = 5U;
@@ -4433,7 +4433,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Subtract(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
-    test.IsEqual(signed_a.Negative, true, __LINE__);
+    test.IsTrue(signed_a.Negative, __LINE__);
 
     // -5 - -5 = 0
     signed_a.Value    = 5U;
@@ -4444,7 +4444,7 @@ static void TestBigInt23(QTest &test) {
     signed_a.Subtract(signed_b);
 
     test.IsEqual(SizeT64(signed_a.Value), SizeT64{0}, __LINE__);
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
 
     SignedBigInt<BigInt_8_128> signed_wide{};
     SignedBigInt<BigInt_8_64>  signed_small{};
@@ -4459,7 +4459,7 @@ static void TestBigInt23(QTest &test) {
     signed_wide.Add(signed_small);
 
     test.IsEqual(SizeT64(signed_wide.Value), SizeT64{700}, __LINE__);
-    test.IsEqual(signed_wide.Negative, false, __LINE__);
+    test.IsFalse(signed_wide.Negative, __LINE__);
 
     // +300 - +1000 = -700
     signed_wide.Value    = 300U;
@@ -4471,7 +4471,7 @@ static void TestBigInt23(QTest &test) {
     signed_wide.Subtract(signed_small);
 
     test.IsEqual(SizeT64(signed_wide.Value), SizeT64{700}, __LINE__);
-    test.IsEqual(signed_wide.Negative, true, __LINE__);
+    test.IsTrue(signed_wide.Negative, __LINE__);
 
     // Exercise carry across the original 64-bit boundary.
     signed_wide.Value    = 0xFFFFFFFFFFFFFFFFULL;
@@ -4485,7 +4485,7 @@ static void TestBigInt23(QTest &test) {
     test.IsEqual(signed_wide.Value.Storage()[0], SizeT8{0}, __LINE__);
     test.IsEqual(signed_wide.Value.Storage()[7], SizeT8{0}, __LINE__);
     test.IsEqual(signed_wide.Value.Storage()[8], SizeT8{1}, __LINE__);
-    test.IsEqual(signed_wide.Negative, false, __LINE__);
+    test.IsFalse(signed_wide.Negative, __LINE__);
 
     // +5 -> -5
     signed_a.Value    = 5U;
@@ -4493,12 +4493,12 @@ static void TestBigInt23(QTest &test) {
 
     signed_a.Negate();
 
-    test.IsEqual(signed_a.Negative, true, __LINE__);
+    test.IsTrue(signed_a.Negative, __LINE__);
 
     // -5 -> +5
     signed_a.Negate();
 
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
 
     // -0 -> +0
     signed_a.Value    = 0U;
@@ -4506,19 +4506,19 @@ static void TestBigInt23(QTest &test) {
 
     signed_a.Negate();
 
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
 
     // +0 -> +0
     signed_a.Negate();
 
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
 
     signed_a.Value    = 5U;
     signed_a.Negative = false;
 
     signed_a.Add(signed_a);
 
-    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsFalse(signed_a.Negative, __LINE__);
     test.IsEqual(SizeT32(signed_a.Value), SizeT32{10}, __LINE__);
 }
 
@@ -4709,9 +4709,9 @@ static void TestBigInt25(QTest &test) {
                          SizeT32 expected_r, SizeT32 line) noexcept {
             test.IsEqual(delta, expected_delta, line);
 
-            test.IsEqual(IsTwosComplement(f, expected_f), true, line);
+            test.IsTrue(IsTwosComplement(f, expected_f), line);
 
-            test.IsEqual(IsTwosComplement(g, expected_g), true, line);
+            test.IsTrue(IsTwosComplement(g, expected_g), line);
 
             test.IsEqual(GetUnsigned32(v), expected_v, line);
             test.IsEqual(GetUnsigned32(r), expected_r, line);
@@ -5108,16 +5108,6 @@ static void TestBigInt27(QTest &test) {
     }
 }
 
-template <typename Number_T, SizeT32 Width_T>
-struct BigIntMultiplyAddTestAccess : BigInt<Number_T, Width_T> {
-    using Base = BigInt<Number_T, Width_T>;
-
-    static Number_T Test(Number_T a, Number_T b, Number_T c, Number_T d, Number_T accumulator, Number_T carry,
-                         Number_T carry_high, Number_T &low, Number_T &upper) noexcept {
-        return Base::multiplyAdd(a, b, c, d, accumulator, carry, carry_high, low, upper);
-    }
-};
-
 template <typename Number_T>
 static bool AddMultiplyAddReferenceLimb(Number_T (&result)[3], SizeT32 index, Number_T value) noexcept {
     while (value != 0) {
@@ -5173,7 +5163,7 @@ static void TestMultiplyAddCase(QTest &test, Number_T a, Number_T b, Number_T c,
     Number_T       low   = 0;
     Number_T       upper = 0;
     const Number_T middle =
-        BigIntMultiplyAddTestAccess<Number_T, Width_T>::Test(a, b, c, d, accumulator, carry, carry_high, low, upper);
+        BigInt<Number_T, Width_T>::MultiplyAdd(a, b, c, d, accumulator, carry, carry_high, low, upper);
 
     test.IsTrue(!overflow, __LINE__);
     test.IsEqual(low, expected[0], __LINE__);
