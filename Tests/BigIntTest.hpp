@@ -31,7 +31,7 @@ namespace Qentem {
 namespace Test {
 
 template <typename BigInt_T>
-static void BigIntToStream(StringStream<char> &stream, BigInt_T b_int) {
+QENTEM_NOINLINE static void BigIntToStream(StringStream<char> &stream, BigInt_T b_int) {
     stream.Clear();
 
     if (b_int.IsNotZero()) {
@@ -64,6 +64,106 @@ using BigInt_64_128  = BigInt<SizeT64, 128U>;
 using BigInt_64_1024 = BigInt<SizeT64, 1024U>;
 using BigInt_64_15   = BigInt<SizeT64, 15U>;
 using BigInt_64_120  = BigInt<SizeT64, 120U>;
+
+/////////////////////////////////////////////////////////
+using DivstepTestBigInt = BigInt<SizeT8, 16U>;
+using DivstepTestState  = BigInt<SizeT8, 24U>;
+
+template <typename BigInt_T>
+QENTEM_NOINLINE static void SetTwosComplement(BigInt_T &value, SizeT64I number) noexcept {
+    using Number_T = typename BigInt_T::NumberType;
+
+    static_assert(sizeof(Number_T) == 1U);
+
+    const SizeT64  raw       = static_cast<SizeT64>(number);
+    const Number_T extension = (number < 0) ? static_cast<Number_T>(~Number_T{0}) : Number_T{0};
+
+    SizeT32 index = 0;
+
+    do {
+        Number_T limb = extension;
+
+        if (index < 8U) {
+            limb = static_cast<Number_T>(raw >> (index * 8U));
+        }
+
+        value.Storage()[index] = limb;
+
+        ++index;
+    } while (index <= BigInt_T::MaxIndex());
+}
+
+template <typename BigInt_T>
+QENTEM_NOINLINE static bool IsTwosComplement(const BigInt_T &value, SizeT64I expected) noexcept {
+    using Number_T = typename BigInt_T::NumberType;
+
+    const SizeT64  raw       = static_cast<SizeT64>(expected);
+    const Number_T extension = (expected < 0) ? static_cast<Number_T>(~Number_T{0}) : Number_T{0};
+
+    bool    valid = true;
+    SizeT32 index = 0;
+
+    do {
+        Number_T expected_limb = extension;
+
+        if (index < 8U) {
+            expected_limb = static_cast<Number_T>(raw >> (index * 8U));
+        }
+
+        valid &= (value.Storage()[index] == expected_limb);
+
+        ++index;
+    } while (index <= BigInt_T::MaxIndex());
+
+    return valid;
+}
+
+template <typename BigInt_T>
+QENTEM_NOINLINE static void SetUnsigned32(BigInt_T &value, SizeT32 number) noexcept {
+    using Number_T = typename BigInt_T::NumberType;
+
+    SizeT32 index = 0;
+
+    do {
+        Number_T limb = 0;
+
+        if (index < 4U) {
+            limb = static_cast<Number_T>(number >> (index * 8U));
+        }
+
+        value.Storage()[index] = limb;
+
+        ++index;
+    } while (index <= BigInt_T::MaxIndex());
+}
+
+template <typename BigInt_T>
+static SizeT32 GetUnsigned32(const BigInt_T &value) noexcept {
+    return static_cast<SizeT32>(value.Storage()[0]) | (static_cast<SizeT32>(value.Storage()[1]) << 8U);
+}
+
+template <typename BigInt_T>
+QENTEM_NOINLINE static bool IsFixedZero(const BigInt_T &value) noexcept {
+    bool    zero  = true;
+    SizeT32 index = 0;
+
+    do {
+        zero &= (value.Storage()[index] == 0);
+        ++index;
+    } while (index <= BigInt_T::MaxIndex());
+
+    return zero;
+}
+
+QENTEM_NOINLINE static SizeT32 TestGCD(SizeT32 a, SizeT32 b) noexcept {
+    while (b != 0) {
+        const SizeT32 remainder = (a % b);
+        a                       = b;
+        b                       = remainder;
+    }
+
+    return a;
+}
 
 /////////////////////////////////////////////////////////
 
@@ -138,10 +238,11 @@ static void TestBigInt1(QTest &test) {
 }
 
 static void TestBigInt2(QTest &test) {
-    BigInt_8_64 b_int_1{SizeT64{18446460386757245432ULL}};
-    BigInt_8_64 b_int_2{SizeT32{4294901244U}};
-    BigInt_8_64 b_int_3{SizeT16{65534U}};
-    BigInt_8_64 b_int_4{SizeT8{205U}};
+    BigInt_8_64  b_int_1{SizeT64{18446460386757245432ULL}};
+    BigInt_8_64  b_int_2{SizeT32{4294901244U}};
+    BigInt_8_64  b_int_3{SizeT16{65534U}};
+    BigInt_8_64  b_int_4{SizeT8{205U}};
+    BigInt_8_128 b_int_128{};
 
     {
         BigInt<SizeT8, 32U> tmp{3151912412U};
@@ -225,11 +326,6 @@ static void TestBigInt2(QTest &test) {
     test.IsEqual(b_int_3.Index(), 3U, __LINE__);
     test.IsEqual(SizeT64{b_int_3}, SizeT64{4294967295U}, __LINE__);
     test.IsEqual(SizeT64{b_int_1}, SizeT64{18446744073709551615ULL}, __LINE__);
-
-    test.IsEqual(b_int_2.Index(), 0U, __LINE__);
-    test.IsEqual(b_int_4.Index(), 0U, __LINE__);
-    test.IsEqual(SizeT64{b_int_2}, SizeT64{0}, __LINE__);
-    test.IsEqual(SizeT64{b_int_4}, SizeT64{0}, __LINE__);
     ///////////////////////////
 
     const BigInt_8_64 b_int_5{QUtility::Move(b_int_1)};
@@ -295,7 +391,7 @@ static void TestBigInt2(QTest &test) {
     test.IsEqual(b_int_4.FindFirstBit(), SizeT32{32U}, __LINE__);
     test.IsEqual(b_int_4.FindLastBit(), SizeT32{39U}, __LINE__);
 
-    b_int_4 = 0;
+    b_int_4 = 0U;
     b_int_4 |= SizeT64{18374686479671623935ULL};
     test.IsEqual(SizeT64{b_int_4}, SizeT64{18374686479671623935ULL}, __LINE__);
     b_int_4.Clear();
@@ -314,6 +410,25 @@ static void TestBigInt2(QTest &test) {
     b_int_4.SetIndex(5U);
     test.IsEqual(b_int_4.Index(), 5U, __LINE__);
     test.IsEqual(SizeT64{b_int_4}, SizeT64{3298534883328}, __LINE__);
+
+    b_int_128 = 0x123456U;
+
+    b_int_128 &= SizeT8{0xFF};
+    b_int_128 |= SizeT32{0x100000};
+
+    test.IsEqual(SizeT64{b_int_128}, SizeT64{0x100056}, __LINE__);
+
+    BigInt<SizeT64, 128U> b_int_64_128{};
+
+    b_int_64_128.Storage()[0] = 0x1234U;
+    b_int_64_128.Storage()[1] = 0x5678U;
+    b_int_64_128.SetIndex(1U);
+
+    b_int_64_128 &= SizeT32{0xFFFFU};
+
+    test.IsEqual(b_int_64_128.Storage()[0], SizeT64{0x1234}, __LINE__);
+    test.IsEqual(b_int_64_128.Storage()[1], SizeT64{0}, __LINE__);
+    test.IsEqual(b_int_64_128.Index(), 0U, __LINE__);
 }
 
 static void TestBigInt3(QTest &test) {
@@ -603,55 +718,56 @@ static void TestBigInt4(QTest &test) {
 static void TestBigInt5(QTest &test) {
     BigInt_8_64 b_int{};
 
-    b_int.Add(10U);
+    b_int.Add(SizeT8{10});
     test.IsEqual(b_int.Number(), SizeT32{10}, __LINE__);
 
-    b_int.Add(10U, 1U);
+    b_int.Add(SizeT8{10}, 1U);
     test.IsEqual(b_int.Index(), 1U, __LINE__);
     test.IsEqual(SizeT64(b_int), SizeT64{2570ULL}, __LINE__);
 
-    b_int.Add(1U, 7U);
+    b_int.Add(SizeT8{1}, 7U);
     test.IsEqual(b_int.Index(), 7U, __LINE__);
     test.IsEqual(SizeT64(b_int), SizeT64{72057594037930506ULL}, __LINE__);
 
-    b_int.Subtract(1U);
+    b_int.Subtract(SizeT8{1});
     test.IsEqual(b_int.Index(), 7U, __LINE__);
     test.IsEqual(SizeT64(b_int), SizeT64{72057594037930505ULL}, __LINE__);
 
-    b_int.Subtract(9U);
+    b_int.Subtract(SizeT8{9});
     test.IsEqual(b_int.Index(), 7U, __LINE__);
     test.IsEqual(SizeT64(b_int), SizeT64{72057594037930496ULL}, __LINE__);
 
-    b_int.Subtract(1U, 7U);
+    b_int.Subtract(SizeT8{1}, 7U);
     test.IsEqual(b_int.Index(), 1U, __LINE__);
     test.IsEqual(SizeT64(b_int), SizeT64{2560ULL}, __LINE__);
 
-    b_int.Subtract(8U, 1U);
+    b_int.Subtract(SizeT8{8}, 1U);
     test.IsEqual(b_int.Index(), 1U, __LINE__);
     test.IsEqual(SizeT64(b_int), SizeT64{512ULL}, __LINE__);
 
-    b_int.Add(1U, 0U);
+    b_int.Add(SizeT8{1}, 0U);
     test.IsEqual(b_int.Index(), 1U, __LINE__);
     test.IsEqual(SizeT64(b_int), SizeT64{513ULL}, __LINE__);
 
-    b_int.Subtract(2U, 1U);
+    b_int.Subtract(SizeT8{2}, 1U);
     test.IsEqual(b_int.Index(), 0U, __LINE__);
     test.IsEqual(SizeT64(b_int), SizeT64{1ULL}, __LINE__);
 
     b_int = 9223372036854775808ULL;
     test.IsEqual(SizeT64(b_int), SizeT64{9223372036854775808ULL}, __LINE__);
-    b_int -= 1;
+    b_int -= 1U;
     test.IsEqual(SizeT64(b_int), SizeT64{9223372036854775807ULL}, __LINE__);
-    b_int -= 255;
-    test.IsEqual(SizeT64(b_int), SizeT64{9223372036854775552ULL}, __LINE__);
+    b_int -= 281474976710655ULL;
+    test.IsEqual(SizeT64(b_int), SizeT64{9223090561878065152ULL}, __LINE__);
 
-    b_int -= 65280;
-    test.IsEqual(SizeT64(b_int), SizeT64{9223372036854710272}, __LINE__);
+    b_int -= 65280U;
+    test.IsEqual(SizeT64(b_int), SizeT64{9223090561877999872ULL}, __LINE__);
 
-    b_int -= 4611686018427355136;
-    test.IsEqual(SizeT64(b_int), SizeT64{4611686018427355136}, __LINE__);
+    b_int -= 4611686018427355136ULL;
+    test.IsEqual(SizeT64(b_int), SizeT64{4611404543450644736ULL}, __LINE__);
 
-    b_int -= 4611686018427355136;
+    b_int -= 4611404543450644736ULL;
+    test.IsEqual(b_int.Index(), SizeT32{0}, __LINE__);
     test.IsEqual(SizeT64(b_int), SizeT64{0}, __LINE__);
     test.IsTrue(b_int.IsZero(), __LINE__);
 }
@@ -1054,8 +1170,8 @@ static void TestBigInt8(QTest &test, StringStream<char> &stream) {
 
 static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     BigInt_64_1024 b_int{};
-    BigInt_8_128   b_int_a{};
-    BigInt_8_128   b_int_b{};
+    BigInt_8_64    b_int_a{};
+    BigInt_8_64    b_int_b{};
     BigInt_8_128   b_int_c{};
 
     b_int.SetIndex(b_int.MaxIndex());
@@ -1073,8 +1189,8 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     b_int.Normalize();
     test.IsEqual(b_int.Index(), SizeT64{2}, __LINE__);
 
-    b_int_a = 144115188075855871;
-    b_int_b = 256;
+    b_int_a = 144115188075855871ULL;
+    b_int_b = 256U;
 
     b_int_b.Multiply(b_int_c, b_int_a);
     BigIntToStream(stream, b_int_c);
@@ -1083,29 +1199,31 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
 
     b_int_a = 18446744073709551615ULL;
 
-    b_int_b = 255;
-    b_int_b <<= 8U;
-    b_int_b |= 255;
-    b_int_b <<= 8U;
-    b_int_b |= 255;
-    b_int_b <<= 8U;
-    b_int_b |= 255;
-    b_int_b <<= 8U;
-    b_int_b |= 255;
-    b_int_b <<= 8U;
-    b_int_b |= 255;
-    b_int_b <<= 8U;
-    b_int_b |= 255;
-    b_int_b <<= 8U;
-    b_int_b |= 255;
+    b_int_c = 255U;
+    b_int_c <<= 8U;
+    b_int_c |= 255U;
+    b_int_c <<= 8U;
+    b_int_c |= 255U;
+    b_int_c <<= 8U;
+    b_int_c |= 255U;
+    b_int_c <<= 8U;
+    b_int_c |= 255U;
+    b_int_c <<= 8U;
+    b_int_c |= 255U;
+    b_int_c <<= 8U;
+    b_int_c |= 255U;
+    b_int_c <<= 8U;
+    b_int_c |= 255U;
 
     test.IsEqual(b_int_a.Index(), 7U, __LINE__);
-    test.IsEqual(b_int_b.MaxIndex(), 15U, __LINE__);
-    test.IsEqual(b_int_b.Index(), 7U, __LINE__);
-    test.IsEqual(b_int_b.MaxIndex(), 15U, __LINE__);
+    test.IsEqual(b_int_c.MaxIndex(), 15U, __LINE__);
+    test.IsEqual(b_int_c.Index(), 7U, __LINE__);
+    test.IsEqual(b_int_c.MaxIndex(), 15U, __LINE__);
 
-    BigIntToStream(stream, b_int_b);
+    BigIntToStream(stream, b_int_c);
     test.IsEqual(stream, "18446744073709551615", __LINE__);
+
+    b_int_b.Copy(b_int_c);
 
     b_int_a.Multiply(b_int_c, b_int_b);
 
@@ -1132,28 +1250,28 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
 
     test.IsEqual(stream, "169808226154284360409097388803743810050", __LINE__);
 
-    b_int_b = 127;
+    b_int_b = 127U;
     b_int_b <<= 8U;
-    b_int_b |= 191;
+    b_int_b |= 191U;
     b_int_b <<= 8U;
-    b_int_b |= 223;
+    b_int_b |= 223U;
     b_int_b <<= 8U;
-    b_int_b |= 239;
+    b_int_b |= 239U;
     b_int_b <<= 8U;
-    b_int_b |= 231;
+    b_int_b |= 231U;
     b_int_b <<= 8U;
-    b_int_b |= 123;
+    b_int_b |= 123U;
     b_int_b <<= 8U;
-    b_int_b |= 47;
+    b_int_b |= 47U;
     b_int_b <<= 8U;
-    b_int_b |= 88;
+    b_int_b |= 88U;
 
     b_int_b.Multiply(b_int_c, b_int_a);
     BigIntToStream(stream, b_int_c);
 
     test.IsEqual(stream, "84737960211428776666119659056051974480", __LINE__);
 
-    b_int_b = 127;
+    b_int_b = 127U;
 
     b_int_b.Multiply(b_int_c, b_int_a);
     BigIntToStream(stream, b_int_c);
@@ -1161,7 +1279,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "1169075942910144479490", __LINE__);
 
     b_int_b <<= 8U;
-    b_int_b |= 191;
+    b_int_b |= 191U;
 
     b_int_b.Multiply(b_int_c, b_int_a);
     BigIntToStream(stream, b_int_c);
@@ -1169,7 +1287,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "301041657960554763092610", __LINE__);
 
     b_int_b <<= 8U;
-    b_int_b |= 223;
+    b_int_b |= 223U;
 
     b_int_a.Multiply(b_int_c, b_int_b);
     BigIntToStream(stream, b_int_c);
@@ -1177,7 +1295,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "77068717224793900943983170", __LINE__);
 
     b_int_b <<= 8U;
-    b_int_b |= 239;
+    b_int_b |= 239U;
 
     b_int_a.Multiply(b_int_c, b_int_b);
     BigIntToStream(stream, b_int_c);
@@ -1185,7 +1303,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "19729593809619288685159932450", __LINE__);
 
     b_int_b <<= 8U;
-    b_int_b |= 231;
+    b_int_b |= 231U;
 
     b_int_b.Multiply(b_int_c, b_int_a);
     BigIntToStream(stream, b_int_c);
@@ -1193,7 +1311,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "5050776017388967374363488965170", __LINE__);
 
     b_int_b <<= 8U;
-    b_int_b |= 123;
+    b_int_b |= 123U;
 
     b_int_b.Multiply(b_int_c, b_int_a);
     BigIntToStream(stream, b_int_c);
@@ -1201,51 +1319,51 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "1292998660452707902490422842571530", __LINE__);
 
     b_int_b <<= 8U;
-    b_int_b |= 47;
+    b_int_b |= 47U;
 
     b_int_b.Multiply(b_int_c, b_int_a);
     BigIntToStream(stream, b_int_c);
 
     test.IsEqual(stream, "331007657075893655687700348302961570", __LINE__);
     ////////////////////////////////////////////////
-    b_int_a = 4;
+    b_int_a = 4U;
     b_int_a.Square(b_int_c);
 
     BigIntToStream(stream, b_int_c);
 
     test.IsEqual(stream, "16", __LINE__);
 
-    b_int_a = 16;
+    b_int_a = 16U;
     b_int_a.Square(b_int_c);
 
     BigIntToStream(stream, b_int_c);
 
     test.IsEqual(stream, "256", __LINE__);
 
-    b_int_a = 4294967295;
+    b_int_a = 4294967295U;
     b_int_a.Square(b_int_c);
-    b_int_c += 4294967295;
-    b_int_c += 4294967295;
+    b_int_c += 4294967295U;
+    b_int_c += 4294967295U;
 
     BigIntToStream(stream, b_int_c);
 
     test.IsEqual(stream, "18446744073709551615", __LINE__);
 
-    b_int_a = 0;
+    b_int_a = 0U;
     b_int_a.Square(b_int_c);
 
     BigIntToStream(stream, b_int_c);
 
     test.IsEqual(stream, "0", __LINE__);
 
-    b_int_a = 1;
+    b_int_a = 1U;
     b_int_a.Square(b_int_c);
 
     BigIntToStream(stream, b_int_c);
 
     test.IsEqual(stream, "1", __LINE__);
     ////////////////////////////////////////////////
-    b_int_a = 255;
+    b_int_a = 255U;
 
     b_int_a.Square(b_int_c);
 
@@ -1254,7 +1372,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "65025", __LINE__);
 
     b_int_a <<= 8U;
-    b_int_a |= 254;
+    b_int_a |= 254U;
 
     b_int_a.Square(b_int_c);
 
@@ -1263,7 +1381,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "4294705156", __LINE__);
 
     b_int_a <<= 8U;
-    b_int_a |= 53;
+    b_int_a |= 53U;
 
     b_int_a.Square(b_int_c);
 
@@ -1272,7 +1390,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "281459575437049", __LINE__);
 
     b_int_a <<= 8U;
-    b_int_a |= 252;
+    b_int_a |= 252U;
 
     b_int_a.Square(b_int_c);
 
@@ -1281,7 +1399,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "18445736900446801936", __LINE__);
 
     b_int_a <<= 8U;
-    b_int_a |= 251;
+    b_int_a |= 251U;
 
     b_int_a.Square(b_int_c);
 
@@ -1290,7 +1408,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "1208859814059621380595225", __LINE__);
 
     b_int_a <<= 8U;
-    b_int_a |= 250;
+    b_int_a |= 250U;
 
     b_int_a.Square(b_int_c);
 
@@ -1299,7 +1417,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "79223836774352080444962648100", __LINE__);
 
     b_int_a <<= 8U;
-    b_int_a |= 205;
+    b_int_a |= 205U;
 
     b_int_a.Square(b_int_c);
 
@@ -1308,7 +1426,7 @@ static void TestBigInt9(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "5192013366843967486848097953450025", __LINE__);
 
     b_int_a <<= 8U;
-    b_int_a |= 155;
+    b_int_a |= 155U;
 
     b_int_a.Square(b_int_c);
 
@@ -1341,27 +1459,27 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsTrue(b_int_a.IsZero(), __LINE__);
 
     for (unsigned x = 0; x <= 1000; ++x) {
-        b_int_a += 155;
+        b_int_a += 155U;
     }
 
     for (unsigned x = 0; x <= 1000; ++x) {
-        b_int_a -= 155;
+        b_int_a -= 155U;
     }
 
     test.IsFalse(b_int_a.IsMultiLimb(), __LINE__);
     test.IsTrue(b_int_a.IsZero(), __LINE__);
 
     for (unsigned x = 0; x <= 1000; ++x) {
-        b_int_a += 1;
+        b_int_a += 1U;
     }
 
     for (unsigned x = 0; x <= 1000; ++x) {
-        b_int_a -= 1;
+        b_int_a -= 1U;
     }
 
     b_int_a = 18446744073709551615ULL;
 
-    b_int_b = 1;
+    b_int_b = 1U;
     b_int_a += b_int_b; // Overflow
 
     test.IsFalse(b_int_a.IsMultiLimb(), __LINE__);
@@ -1376,7 +1494,7 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "18446744073709551615", __LINE__);
 
     b_int_a = 16777216ULL; // [0,0,0,1]
-    b_int_b = 1;
+    b_int_b = 1U;
 
     b_int_a -= b_int_b;
 
@@ -1400,15 +1518,15 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "1", __LINE__);
 
     b_int_a = 4294967296ULL; // [0,0,0,0,1]
-    b_int_b = 1;
+    b_int_b = 1U;
 
     b_int_a -= b_int_b;
 
     BigIntToStream(stream, b_int_a);
     test.IsEqual(stream, "4294967295", __LINE__);
 
-    b_int_a = 255;
-    b_int_b = 256;
+    b_int_a = 255U;
+    b_int_b = 256U;
 
     test.IsFalse(b_int_a >= b_int_b, __LINE__);
     test.IsTrue(b_int_b >= b_int_a, __LINE__);
@@ -1426,8 +1544,8 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsFalse(b_int_b == b_int_a, __LINE__);
     test.IsFalse(b_int_a == b_int_b, __LINE__);
 
-    b_int_a = 0;
-    b_int_b = 0;
+    b_int_a = 0U;
+    b_int_b = 0U;
 
     test.IsTrue(b_int_a >= b_int_b, __LINE__);
     test.IsTrue(b_int_b >= b_int_a, __LINE__);
@@ -1444,8 +1562,8 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsFalse(b_int_b != b_int_a, __LINE__);
     test.IsFalse(b_int_b != b_int_a, __LINE__);
 
-    b_int_a = 123456;
-    b_int_b = 123456;
+    b_int_a = 123456U;
+    b_int_b = 123456U;
 
     test.IsTrue(b_int_a >= b_int_b, __LINE__);
     test.IsTrue(b_int_b >= b_int_a, __LINE__);
@@ -1462,8 +1580,8 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsFalse(b_int_b != b_int_a, __LINE__);
     test.IsFalse(b_int_b != b_int_a, __LINE__);
 
-    b_int_a = 65536;  // [0,0,1]
-    b_int_b = 131072; // [0,0,2]
+    b_int_a = 65536U;  // [0,0,1]
+    b_int_b = 131072U; // [0,0,2]
 
     test.IsFalse(b_int_a >= b_int_b, __LINE__);
     test.IsTrue(b_int_b >= b_int_a, __LINE__);
@@ -1480,8 +1598,8 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsFalse(b_int_b == b_int_a, __LINE__);
     test.IsFalse(b_int_b == b_int_a, __LINE__);
 
-    b_int_a = 65792; // [0,1,1]
-    b_int_b = 65536; // [0,0,1]
+    b_int_a = 65792U; // [0,1,1]
+    b_int_b = 65536U; // [0,0,1]
 
     test.IsTrue(b_int_a >= b_int_b, __LINE__);
     test.IsFalse(b_int_b >= b_int_a, __LINE__);
@@ -1498,8 +1616,8 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsFalse(b_int_b == b_int_a, __LINE__);
     test.IsFalse(b_int_b == b_int_a, __LINE__);
 
-    b_int_a = 257; // [1,1]
-    b_int_b = 256; // [0,1]
+    b_int_a = 257U; // [1,1]
+    b_int_b = 256U; // [0,1]
 
     test.IsTrue(b_int_a >= b_int_b, __LINE__);
     test.IsFalse(b_int_b >= b_int_a, __LINE__);
@@ -1534,8 +1652,8 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsFalse(b_int_b == b_int_a, __LINE__);
     test.IsFalse(b_int_b == b_int_a, __LINE__);
 
-    b_int_a = 65536;
-    b_int_b = 65535;
+    b_int_a = 65536U;
+    b_int_b = 65535U;
 
     test.IsTrue(b_int_a >= b_int_b, __LINE__);
     test.IsFalse(b_int_b >= b_int_a, __LINE__);
@@ -1552,7 +1670,7 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsFalse(b_int_b == b_int_a, __LINE__);
     test.IsFalse(b_int_b == b_int_a, __LINE__);
 
-    b_int_a = 123456789;
+    b_int_a = 123456789U;
 
     test.IsTrue(b_int_a >= b_int_a, __LINE__);
     test.IsFalse(b_int_a > b_int_a, __LINE__);
@@ -1563,8 +1681,8 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     test.IsTrue(b_int_a == b_int_a, __LINE__);
     test.IsFalse(b_int_a != b_int_a, __LINE__);
 
-    b_int_a = 65536;
-    b_int_b = 65535;
+    b_int_a = 65536U;
+    b_int_b = 65535U;
 
     b_int_a -= b_int_b; // becomes 1
 
@@ -1615,7 +1733,7 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     b_int_b.Storage()[1] = 0xFF;
     b_int_b.SetIndex(1);
 
-    b_int_c.AddBigInt(b_int_b);
+    b_int_c.Add(b_int_b);
 
     // Expected: 010000
     test.IsEqual(b_int_c.Storage()[0], SizeT8{0x00}, __LINE__);
@@ -1636,7 +1754,7 @@ static void TestBigInt10(QTest &test, StringStream<char> &stream) {
     b_int_b.Storage()[1] = 0xFF;
     b_int_b.SetIndex(1);
 
-    b_int_b.AddBigInt(b_int_c);
+    b_int_b.Add(b_int_c);
 
     // Expected: 010000
     test.IsEqual(b_int_b.Storage()[0], SizeT8{0x00}, __LINE__);
@@ -1652,8 +1770,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigInt_8_64 divisor{};
     BigInt_8_64 remainder{};
 
-    b_int   = 4293967295;
-    divisor = 63807;
+    b_int   = 4293967295U;
+    divisor = 63807U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1717,8 +1835,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(SizeT32{b_int}, SizeT32{1U}, __LINE__);
     test.IsEqual(SizeT32{remainder}, SizeT32{56U}, __LINE__);
 
-    b_int   = 4293967295;
-    divisor = 4293967295;
+    b_int   = 4293967295U;
+    divisor = 4293967295U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1728,8 +1846,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "0", __LINE__);
 
-    b_int   = 1;
-    divisor = 1;
+    b_int   = 1U;
+    divisor = 1U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1739,8 +1857,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "0", __LINE__);
 
-    b_int   = 0;
-    divisor = 1;
+    b_int   = 0U;
+    divisor = 1U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1750,8 +1868,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "0", __LINE__);
 
-    b_int   = 3;
-    divisor = 10;
+    b_int   = 3U;
+    divisor = 10U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1761,8 +1879,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "3", __LINE__);
 
-    b_int   = 10;
-    divisor = 3;
+    b_int   = 10U;
+    divisor = 3U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1772,8 +1890,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "1", __LINE__);
 
-    b_int   = 65536;
-    divisor = 256;
+    b_int   = 65536U;
+    divisor = 256U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1783,8 +1901,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "0", __LINE__);
 
-    b_int   = 65535;
-    divisor = 256;
+    b_int   = 65535U;
+    divisor = 256U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1794,8 +1912,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "255", __LINE__);
 
-    b_int   = 4294967295;
-    divisor = 39835;
+    b_int   = 4294967295U;
+    divisor = 39835U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1806,7 +1924,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "37265", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 1;
+    divisor = 1U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1817,7 +1935,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "0", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 2;
+    divisor = 2U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1828,7 +1946,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "1", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 254;
+    divisor = 254U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1838,8 +1956,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "1", __LINE__);
 
-    b_int   = 62344361146301421;
-    divisor = 254;
+    b_int   = 62344361146301421U;
+    divisor = 254U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1850,7 +1968,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "41", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 255;
+    divisor = 255U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1861,7 +1979,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "0", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 9223372036854775807;
+    divisor = 9223372036854775807U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1872,7 +1990,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "1", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 4611686018427387903;
+    divisor = 4611686018427387903U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1883,7 +2001,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "3", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 2305843009213693951;
+    divisor = 2305843009213693951U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1894,7 +2012,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "7", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 1152921504606846975;
+    divisor = 1152921504606846975U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1905,7 +2023,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "15", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 72057594037927935;
+    divisor = 72057594037927935U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1916,7 +2034,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "255", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 281474976710655;
+    divisor = 281474976710655U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1927,7 +2045,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "65535", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 65280;
+    divisor = 65280U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1938,7 +2056,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "255", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 65535;
+    divisor = 65535U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1949,7 +2067,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "0", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 32767;
+    divisor = 32767U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1960,7 +2078,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "15", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 16383;
+    divisor = 16383U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1971,7 +2089,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "255", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 8191;
+    divisor = 8191U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1982,7 +2100,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "4095", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 4095;
+    divisor = 4095U;
 
     b_int.Divide(remainder, divisor);
 
@@ -1993,7 +2111,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "15", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 39835;
+    divisor = 39835U;
 
     b_int.Divide(remainder, divisor);
 
@@ -2004,7 +2122,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "26985", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 19917;
+    divisor = 19917U;
 
     b_int.Divide(remainder, divisor);
 
@@ -2015,7 +2133,7 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "5937", __LINE__);
 
     b_int   = 18446744073709551615ULL;
-    divisor = 256;
+    divisor = 256U;
 
     b_int.Divide(remainder, divisor);
 
@@ -2025,8 +2143,8 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, remainder);
     test.IsEqual(stream, "255", __LINE__);
 
-    b_int   = 9999999800000001;
-    divisor = 99999999;
+    b_int   = 9999999800000001U;
+    divisor = 99999999U;
 
     b_int.Divide(remainder, divisor);
 
@@ -2035,44 +2153,60 @@ static void TestBigInt11(QTest &test, StringStream<char> &stream) {
 }
 
 static void TestBigInt12(QTest &test, StringStream<char> &stream) {
-    BigInt_8_128 value{};
-    BigInt_8_128 modulus{};
-    BigInt_8_128 mu{};
+    BigInt_8_128         value{};
+    BigInt_8_64          modulus{};
+    BigInt_8_128         modulus2{};
+    BigInt_8_128         mu{};
+    BigInt<SizeT8, 256U> mu2{};
 
-    modulus = 17;
+    modulus = 17U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "3855", __LINE__);
 
-    value = 1234;
+    value = 1234U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "10", __LINE__);
 
-    modulus = 251;
+    modulus = 251U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "261", __LINE__);
 
-    value = 100000;
+    value = 62500U;
+    value.ReduceBarrett(modulus, mu);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "1", __LINE__);
+
+    // The largest value below B^(2k) for a one-limb modulus (B = 256).
+    value = 65535U;
+    value.ReduceBarrett(modulus, mu);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "24", __LINE__);
+
+    // This exceeds B^(2k), so ReduceBarrett exercises its chunked path.
+    value = 100000U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "102", __LINE__);
 
-    modulus = 33312;
+    modulus = 33312U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "128931", __LINE__);
 
-    value = 233307;
+    value = 233307U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
@@ -2084,78 +2218,78 @@ static void TestBigInt12(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, value);
     test.IsEqual(stream, "0", __LINE__);
 
-    value += 1;
+    value += 1U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "1", __LINE__);
 
-    value = 123456789;
+    value = 123456789U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "2517", __LINE__);
 
-    value = 35651584;
+    value = 35651584U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "7744", __LINE__);
 
-    value = 33312 * 33312;
+    value = 33312U * 33312U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "0", __LINE__);
 
-    value += 80;
+    value += 80U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "80", __LINE__);
 
-    value = 70000;
+    value = 70000U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "3376", __LINE__);
 
-    value = 7000000;
+    value = 7000000U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "4480", __LINE__);
 
-    modulus = 65535;
+    modulus = 65535U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "65537", __LINE__);
 
-    value = 123456789;
+    value = 123456789U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "54384", __LINE__);
 
-    modulus = 1000000;
+    modulus = 1000000U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "281474976", __LINE__);
 
-    modulus = 123456789;
+    modulus = 123456789U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "149418628356", __LINE__);
 
-    modulus = 4294967295;
+    modulus = 4294967295U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "4294967297", __LINE__);
@@ -2166,209 +2300,250 @@ static void TestBigInt12(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, value);
     test.IsEqual(stream, "0", __LINE__);
 
-    modulus = 9876543210;
+    modulus = 9876543210U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "122403739234451", __LINE__);
 
-    modulus = 1099511627776;
+    modulus = 1099511627776U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "72057594037927936", __LINE__);
 
-    modulus = 281474976710655;
+    modulus = 281474976710655ULL;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "281474976710657", __LINE__);
 
-    modulus = 72057594037927935;
+    modulus = 72057594037927935ULL;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     BigIntToStream(stream, mu);
     test.IsEqual(stream, "72057594037927937", __LINE__);
 
     // 1329227995784915872903807060280344575
-    modulus = 72057594037927935;
-    modulus <<= 64U;
-    modulus |= 18446744073709551615ULL;
+    modulus2 = 72057594037927935ULL;
+    modulus2 <<= 64U;
+    modulus2 |= 18446744073709551615ULL;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_128::ComputeBarrettMu(mu2, modulus2);
 
-    BigIntToStream(stream, mu);
+    BigIntToStream(stream, mu2);
     test.IsEqual(stream, "1329227995784915872903807060280344577", __LINE__);
 
     // 1160456797507998090227392912199359392
-    modulus = 62908489046687131;
-    modulus <<= 64U;
-    modulus |= 16104573195951905696ULL;
+    modulus2 = 62908489046687131ULL;
+    modulus2 <<= 64U;
+    modulus2 |= 16104573195951905696ULL;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_128::ComputeBarrettMu(mu2, modulus2);
 
-    BigIntToStream(stream, mu);
+    BigIntToStream(stream, mu2);
     test.IsEqual(stream, "1522544457124615086448315513449856110", __LINE__);
 
     modulus = 333U;
 
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     value = 16777217U;
     value.ReduceBarrett(modulus, mu);
 
     BigIntToStream(stream, value);
     test.IsEqual(stream, "11", __LINE__);
+
+    modulus = 31168ULL;
+
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
+
+    BigIntToStream(stream, mu);
+    test.IsEqual(stream, "137800", __LINE__);
+
+    value = 889214494ULL;
+    value.ReduceBarrett(modulus, mu);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "22622", __LINE__);
 }
 
 static void TestBigInt13(QTest &test, StringStream<char> &stream) {
-    BigInt_8_128 base{};
-    BigInt_8_128 exponent{};
-    BigInt_8_128 modulus{};
+    BigInt_8_128         base{};
+    BigInt_8_128         exponent{};
+    BigInt_8_128         modulus{};
+    BigInt<SizeT8, 144U> mu{};
 
-    base     = 0;
-    exponent = 123456;
-    modulus  = 12345;
+    // Reused multiplication and square destinations must clear newly active
+    // limbs even when the previous result was much narrower.
+    {
+        BigInt_8_128         left{};
+        BigInt_8_128         right{};
+        BigInt<SizeT8, 256U> product{};
+
+        left  = 1ULL;
+        right = 1ULL;
+        left.Multiply(product, right);
+
+        left  = 65536ULL;
+        right = 132290ULL;
+        left.Multiply(product, right);
+        BigIntToStream(stream, product);
+        test.IsEqual(stream, "8669757440", __LINE__);
+
+        left.Square(product);
+        BigIntToStream(stream, product);
+        test.IsEqual(stream, "4294967296", __LINE__);
+
+        left = 1ULL;
+        left.Square(product);
+        BigIntToStream(stream, product);
+        test.IsEqual(stream, "1", __LINE__);
+    }
+
+    base     = 0U;
+    exponent = 123456U;
+    modulus  = 12345UL;
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "0", __LINE__);
 
-    base     = 0;
-    exponent = 123456;
+    base     = 0UL;
+    exponent = 123456UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "0", __LINE__);
 
-    base     = 10;
-    exponent = 10;
-    modulus  = 100;
+    base     = 10UL;
+    exponent = 10UL;
+    modulus  = 100UL;
 
     base.ModExp(exponent, modulus);
     BigIntToStream(stream, base);
     test.IsEqual(stream, "0", __LINE__);
 
-    base     = 10;
-    exponent = 10;
+    base     = 10UL;
+    exponent = 10UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "0", __LINE__);
 
-    base     = 10;
-    exponent = 9;
-    modulus  = 100;
+    base     = 10UL;
+    exponent = 9UL;
+    modulus  = 100UL;
 
     base.ModExp(exponent, modulus);
     BigIntToStream(stream, base);
     test.IsEqual(stream, "0", __LINE__);
 
-    base     = 10;
-    exponent = 9;
+    base     = 10UL;
+    exponent = 9UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "0", __LINE__);
 
-    base     = 1;
-    exponent = 10;
-    modulus  = 100;
+    base     = 1UL;
+    exponent = 10UL;
+    modulus  = 100UL;
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "1", __LINE__);
 
-    base     = 1;
-    exponent = 10;
+    base     = 1UL;
+    exponent = 10UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "1", __LINE__);
 
-    base     = 11 - 1;
-    exponent = 2;
-    modulus  = 11;
+    base     = 11UL - 1UL;
+    exponent = 2UL;
+    modulus  = 11UL;
 
     base.ModExp(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "1", __LINE__);
 
-    base     = 11 - 1;
-    exponent = 2;
+    base     = 11UL - 1UL;
+    exponent = 2UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "1", __LINE__);
 
-    modulus  = 11;
-    exponent = 65537;
+    modulus  = 11UL;
+    exponent = 65537UL;
 
-    base     = 11;
-    exponent = 65537;
+    base     = 11UL;
+    exponent = 65537UL;
     base.ModExp(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "0", __LINE__);
 
-    base = 11;
+    base = 11UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "0", __LINE__);
 
-    exponent = 0;
-    modulus  = 11;
+    exponent = 0UL;
+    modulus  = 11UL;
 
-    base     = 123456789;
-    exponent = 0;
+    base     = 123456789UL;
+    exponent = 0UL;
     base.ModExp(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "1", __LINE__);
 
-    base = 123456789;
+    base = 123456789UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "1", __LINE__);
 
-    exponent = 13;
-    modulus  = 11;
+    exponent = 13UL;
+    modulus  = 11UL;
 
-    base = 7;
+    base = 7UL;
     base.ModExp(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "2", __LINE__);
 
-    base     = 7;
-    exponent = 13;
+    base     = 7UL;
+    exponent = 13UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "2", __LINE__);
 
-    exponent = 560;
-    modulus  = 561;
+    exponent = 560UL;
+    modulus  = 561UL;
 
-    base = 7;
+    base = 7UL;
     base.ModExp(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "1", __LINE__);
 
-    base     = 7;
-    exponent = 560;
+    base     = 7UL;
+    exponent = 560UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "1", __LINE__);
 
-    exponent = 1234567;
+    exponent = 1234567UL;
     modulus  = 9876543210987654321ULL;
 
     base = 1234567890123456789ULL;
@@ -2378,13 +2553,13 @@ static void TestBigInt13(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "5665503960566550396", __LINE__);
 
     base     = 1234567890123456789ULL;
-    exponent = 1234567;
+    exponent = 1234567UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "5665503960566550396", __LINE__);
 
-    exponent = 65537;
+    exponent = 65537UL;
     modulus  = 18446744073709551557ULL;
 
     base = 18446744073709551615ULL;
@@ -2394,13 +2569,13 @@ static void TestBigInt13(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "11852812834839358633", __LINE__);
 
     base     = 18446744073709551615ULL;
-    exponent = 65537;
+    exponent = 65537UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "11852812834839358633", __LINE__);
 
-    exponent = 123456789;
+    exponent = 123456789UL;
     modulus  = 72057594037927935ULL;
 
     base = 18446744073709551615ULL;
@@ -2410,21 +2585,21 @@ static void TestBigInt13(QTest &test, StringStream<char> &stream) {
     test.IsEqual(stream, "17588285005349985", __LINE__);
 
     base     = 18446744073709551615ULL;
-    exponent = 123456789;
+    exponent = 123456789UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "17588285005349985", __LINE__);
 
-    exponent = 65537;
+    exponent = 65537UL;
 
     // 1160456797507998090227392912199359392
-    modulus = 62908489046687131;
+    modulus = 62908489046687131UL;
     modulus <<= 64;
     modulus |= 16104573195951905696ULL;
 
     // 1329227995784915872903807060280344575
-    base = 72057594037927935;
+    base = 72057594037927935UL;
     base <<= 64;
     base |= 18446744073709551615ULL;
     base.ModExp(exponent, modulus);
@@ -2432,171 +2607,202 @@ static void TestBigInt13(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, base);
     test.IsEqual(stream, "765463067831795765155076543083762527", __LINE__);
 
-    base = 72057594037927935;
+    base = 72057594037927935UL;
     base <<= 64;
     base |= 18446744073709551615ULL;
-    exponent = 65537;
+    exponent = 65537UL;
     base.ModExpBarrett(exponent, modulus);
 
     BigIntToStream(stream, base);
     test.IsEqual(stream, "765463067831795765155076543083762527", __LINE__);
+
+    // The explicit reciprocal overload reuses setup and performs no BigInt division.
+    modulus  = 11UL;
+    base     = 7UL;
+    exponent = 13UL;
+    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    base.ModExpBarrett(exponent, modulus, mu);
+
+    BigIntToStream(stream, base);
+    test.IsEqual(stream, "2", __LINE__);
+
+    // Arbitrary-width base reduction is also division-free.
+    modulus  = 251UL;
+    base     = 100000UL;
+    exponent = 1UL;
+    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    base.ModExpBarrett(exponent, modulus, mu);
+
+    BigIntToStream(stream, base);
+    test.IsEqual(stream, "102", __LINE__);
 }
 
 static void TestBigInt14(QTest &test, StringStream<char> &stream) {
     BigInt_8_128 value1{};
     BigInt_8_128 value2{};
-    BigInt_8_128 modulus{};
-    BigInt_8_128 mu{};
+    BigInt_8_64  modulus{};
 
-    value1 = 4160217067;
-    value2 = 780053355;
+    BigInt<SizeT8, 128U + 16U> mu{};
 
-    modulus = 600;
+    value1 = 4160217067UL;
+    value2 = 780053355UL;
+
+    modulus = 600UL;
 
     value1.ModMul(value2, modulus);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "585", __LINE__);
 
-    value1 = 4160217067;
-    value2 = 780053355;
+    value1 = 4160217067UL;
+    value2 = 780053355UL;
 
-    modulus = 110057349;
-    BigInt_8_128::ComputeBarrettMu(mu, modulus);
+    modulus = 110057349UL;
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
 
     value1.ModMul(value2, modulus);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "104262798", __LINE__);
 
-    value1 = 4160217067;
+    value1 = 4160217067UL;
     value1.ModMulBarrett(value2, modulus, mu);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "104262798", __LINE__);
 
-    value1 = 48;
-    value2 = 18;
+    // The product is wider than B^(2k) for this one-limb modulus.
+    value1  = 100000UL;
+    value2  = 99999UL;
+    modulus = 251UL;
+    BigInt_8_64::ComputeBarrettMu(mu, modulus);
+    value1.ModMulBarrett(value2, modulus, mu);
+
+    BigIntToStream(stream, value1);
+    test.IsEqual(stream, "11", __LINE__);
+
+    value1 = 48UL;
+    value2 = 18UL;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "144", __LINE__);
 
-    value1 = 54;
-    value2 = 24;
+    value1 = 54U;
+    value2 = 24U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "216", __LINE__);
 
-    value1 = 270;
-    value2 = 192;
+    value1 = 270U;
+    value2 = 192U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "8640", __LINE__);
 
-    value1 = 12345;
-    value2 = 54321;
+    value1 = 12345U;
+    value2 = 54321U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "223530915", __LINE__);
 
-    value1 = 65535;
-    value2 = 255;
+    value1 = 65535U;
+    value2 = 255U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "65535", __LINE__);
 
-    value1 = 1048576;
-    value2 = 32768;
+    value1 = 1048576U;
+    value2 = 32768U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "1048576", __LINE__);
 
-    value1 = 999999;
-    value2 = 777777;
+    value1 = 999999U;
+    value2 = 777777U;
 
     value1.GCD(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "111111", __LINE__);
 
-    value1 = 999999;
-    value2 = 777777;
+    value1 = 999999U;
+    value2 = 777777U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "6999993", __LINE__);
 
-    value1 = 0;
-    value2 = 15;
+    value1 = 0U;
+    value2 = 15U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "0", __LINE__);
 
-    value1 = 15;
-    value2 = 0;
+    value1 = 15U;
+    value2 = 0U;
 
     value1.GCD(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "15", __LINE__);
 
-    value1 = 15;
-    value2 = 0;
+    value1 = 15U;
+    value2 = 0U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "0", __LINE__);
 
-    value1 = 1;
-    value2 = 99999999;
+    value1 = 1U;
+    value2 = 99999999U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "99999999", __LINE__);
 
-    value1 = 99999999;
-    value2 = 1;
+    value1 = 99999999U;
+    value2 = 1U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "99999999", __LINE__);
 
-    value1 = 99999999;
-    value2 = 99999999;
+    value1 = 99999999U;
+    value2 = 99999999U;
 
     value1.GCD(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "99999999", __LINE__);
 
-    value1 = 99999999;
-    value2 = 99999999;
+    value1 = 99999999U;
+    value2 = 99999999U;
 
     value1.LCM(value2);
 
     BigIntToStream(stream, value1);
     test.IsEqual(stream, "99999999", __LINE__);
 
-    value1 = 1234567890123456789;
-    value2 = 987654321098765432;
+    value1 = 1234567890123456789ULL;
+    value2 = 987654321098765432ULL;
 
     value1.LCM(value2);
 
@@ -2623,7 +2829,7 @@ static void TestBigInt14(QTest &test, StringStream<char> &stream) {
 static void TestBigInt15(QTest &test, StringStream<char> &stream) {
     BigInt_8_64  value1{};
     BigInt_8_64  value2{};
-    BigInt_8_64  result{};
+    BigInt_8_128 result{};
     BigInt_8_128 b_result{};
 
     BigInt_32_63  value_32{};
@@ -2633,28 +2839,24 @@ static void TestBigInt15(QTest &test, StringStream<char> &stream) {
     BigInt<SizeT64, 256U> b_result_64{};
 
     value1 = 18446744073709551615ULL;
-    value1 += 1;
+    value1 += 1U;
     test.IsEqual(value1.Index(), 0U, __LINE__);
 
-    value1 = 144115188075855871;
-    value2 = 256;
+    value1 = 144115188075855871ULL;
+    value2 = 256ULL;
 
     value1.Multiply(result, value2);
     BigIntToStream(stream, result);
-    // Expected low 64 bits of:
-    // 36893488147419102976
-    test.IsEqual(stream, "18446744073709551360", __LINE__);
+    test.IsEqual(stream, "36893488147419102976", __LINE__);
 
-    value1 = 144115188075855871;
-    value2 = 144115188075855871;
+    value1 = 144115188075855871ULL;
+    value2 = 144115188075855871ULL;
 
     value1.Multiply(result, value2);
     BigIntToStream(stream, result);
-    // Expected low 64 bits of:
-    // 20769187434139310225891609165168641
-    test.IsEqual(stream, "18158513697557839873", __LINE__);
+    test.IsEqual(stream, "20769187434139310225891609165168641", __LINE__);
 
-    value1 = 4294967295;
+    value1 = 4294967295ULL;
 
     value1.Square(result);
 
@@ -2675,7 +2877,7 @@ static void TestBigInt15(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, b_result_32);
     test.IsEqual(stream, "340282366920938463426481119284349108225", __LINE__);
 
-    value_64 = 1;
+    value_64 = 1ULL;
     value_64 <<= 64U;
 
     value_64.Square(b_result_64);
@@ -2683,9 +2885,9 @@ static void TestBigInt15(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, b_result_64);
     test.IsEqual(stream, "340282366920938463463374607431768211456", __LINE__);
 
-    value_64 = 4294967297;
+    value_64 = 4294967297ULL;
     value_64 <<= 64U;
-    value_64 |= 4294967297;
+    value_64 |= 4294967297ULL;
 
     value_64.Square(b_result_64);
 
@@ -2708,29 +2910,26 @@ static void TestBigInt15(QTest &test, StringStream<char> &stream) {
     BigIntToStream(stream, b_result_64);
     test.IsEqual(stream, "115792089237316195423570985008687907852589419931798687112530834793049593217025", __LINE__);
 
-    value1 = 144115188075855871;
+    value1 = 144115188075855871ULL;
 
     value1.Square(result);
     BigIntToStream(stream, result);
-    // Expected low 64 bits of:
-    // 20769187434139310225891609165168641
-    test.IsEqual(stream, "18158513697557839873", __LINE__);
+    test.IsEqual(stream, "20769187434139310225891609165168641", __LINE__);
 
-    value1 = 4311744512; // = 2^24 + 2^32  → storage_[3] = 0x01, storage_[4] = 0x01
+    value1 = 4311744512ULL; // = 2^24 + 2^32  → storage_[3] = 0x01, storage_[4] = 0x01
     value1.Square(result);
     BigIntToStream(stream, result);
-    // Full square = 2^48 + 2^57 + 2^64; the 2^64 term is truncated away.
-    test.IsEqual(stream, "144396663052566528", __LINE__);
+    test.IsEqual(stream, "18591140736762118144", __LINE__);
 
     {
-        BigInt<SizeT8, 56U> tmp{};
+        BigInt<SizeT8, value1.TotalBitWidth() * 2U> tmp{};
 
-        value1 = 269484032;
+        value1 = 269484032ULL;
         value1.Square(tmp);
         BigIntToStream(stream, tmp);
-        test.IsEqual(stream, "564049465049088", __LINE__);
+        test.IsEqual(stream, "72621643502977024", __LINE__);
 
-        value1 = 16777216;
+        value1 = 16777216ULL;
         value1.Square(tmp);
         BigIntToStream(stream, tmp);
         test.IsEqual(stream, "281474976710656", __LINE__);
@@ -2760,6 +2959,57 @@ static void TestBigInt15(QTest &test, StringStream<char> &stream) {
     // }
 }
 
+template <typename BigInt_T>
+static void TestModInverseBulkShifts(QTest &test) {
+    using Number_T = typename BigInt_T::NumberType;
+
+    BigInt_T value{};
+    BigInt_T modulus{};
+    BigInt_T original{};
+    BigInt_T product{};
+    BigInt_T expected{};
+
+    // The no-inverse path strips different powers of two from both inputs,
+    // computes the GCD of the odd parts, then restores the common power.
+    value = 21U;
+    value.ShiftLeft(75U);
+    modulus = 35U;
+    modulus.ShiftLeft(74U);
+
+    bool invertible = value.ModInverse(modulus);
+    expected        = 7U;
+    expected.ShiftLeft(74U);
+
+    test.IsFalse(invertible, __LINE__);
+    test.IsTrue(value == expected, __LINE__);
+
+    // A large power of two in the input exercises the bulk shift of *this*.
+    value = 3U;
+    value.ShiftLeft(70U);
+    original.Copy(value);
+    modulus = 101U;
+
+    invertible = value.ModInverse(modulus);
+    product.Copy(original);
+    product.ModMul(value, modulus);
+
+    test.IsTrue(invertible, __LINE__);
+    test.IsEqual(Number_T{product}, Number_T{1U}, __LINE__);
+
+    // A large power of two in the modulus exercises the bulk shift of v.
+    value = 3U;
+    original.Copy(value);
+    modulus = 25U;
+    modulus.ShiftLeft(70U);
+
+    invertible = value.ModInverse(modulus);
+    product.Copy(original);
+    product.ModMul(value, modulus);
+
+    test.IsTrue(invertible, __LINE__);
+    test.IsEqual(Number_T{product}, Number_T{1U}, __LINE__);
+}
+
 static void TestBigInt16(QTest &test) {
     BigInt_8_64 value1{};
     BigInt_8_64 value2{};
@@ -2769,8 +3019,8 @@ static void TestBigInt16(QTest &test) {
 
     bool inv;
 
-    value1 = 30;
-    value2 = 21;
+    value1 = 30ULL;
+    value2 = 21ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2781,8 +3031,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{3}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 99;
-    value2 = 78;
+    value1 = 99ULL;
+    value2 = 78ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2793,8 +3043,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{14}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 17;
-    value2 = 3120;
+    value1 = 17ULL;
+    value2 = 3120ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2805,8 +3055,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{2}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 65537;
-    value2 = 3120;
+    value1 = 65537U;
+    value2 = 3120U;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2817,8 +3067,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{7709}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 21;
-    value2 = 7;
+    value1 = 21U;
+    value2 = 7U;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2829,8 +3079,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{1}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 8;
-    value2 = 3;
+    value1 = SizeT8{8};
+    value2 = SizeT8{3};
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2841,8 +3091,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{3}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 1000;
-    value2 = 3;
+    value1 = SizeT32{1000};
+    value2 = SizeT8{3};
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2853,8 +3103,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{333}, __LINE__);
     test.IsTrue(y.Negative, __LINE__);
 
-    value1 = 17;
-    value2 = 3120;
+    value1 = SizeT8{17};
+    value2 = SizeT16{3120};
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2866,7 +3116,7 @@ static void TestBigInt16(QTest &test) {
     test.IsFalse(y.Negative, __LINE__);
 
     value1 = 12200160415121876738ULL;
-    value2 = 7540113804746346429;
+    value2 = 7540113804746346429ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2877,8 +3127,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{4660046610375530309ULL}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 4660046610375530309;
-    value2 = 7540113804746346429;
+    value1 = 4660046610375530309ULL;
+    value2 = 7540113804746346429ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2901,8 +3151,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{2880067194370816120}, __LINE__);
     test.IsTrue(y.Negative, __LINE__);
 
-    value1 = 9223372036854775807; // INT64_MAX
-    value2 = 9223372036854775806;
+    value1 = 9223372036854775807ULL; // INT64_MAX
+    value2 = 9223372036854775806ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2913,8 +3163,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{1}, __LINE__);
     test.IsTrue(y.Negative, __LINE__);
 
-    value1 = 9223372036854775807; // INT64_MAX
-    value2 = 4660046610375530309; // F91
+    value1 = 9223372036854775807ULL; // INT64_MAX
+    value2 = 4660046610375530309ULL; // F91
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2925,8 +3175,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{1587012142813553796}, __LINE__);
     test.IsTrue(y.Negative, __LINE__);
 
-    value1 = 12345;
-    value2 = 12345;
+    value1 = 12345ULL;
+    value2 = 12345ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2937,8 +3187,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{1}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 0;
-    value2 = 0;
+    value1 = 0ULL;
+    value2 = 0ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2949,8 +3199,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{0}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 0;
-    value2 = 7;
+    value1 = 0ULL;
+    value2 = 7ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -2961,8 +3211,8 @@ static void TestBigInt16(QTest &test) {
     test.IsEqual(SizeT64{y.Value}, SizeT64{1}, __LINE__);
     test.IsFalse(y.Negative, __LINE__);
 
-    value1 = 7;
-    value2 = 0;
+    value1 = 7ULL;
+    value2 = 0ULL;
 
     value1.ExtendedGCD(value2, x, y);
 
@@ -3020,134 +3270,134 @@ static void TestBigInt16(QTest &test) {
     //     }
     // }
 
-    value1 = 1;
-    value2 = 2;
+    value1 = 1ULL;
+    value2 = 2ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{1}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 1;
-    value2 = 17;
+    value1 = 1ULL;
+    value2 = 17ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{1}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 2;
-    value2 = 5;
+    value1 = 2ULL;
+    value2 = 5ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{3}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 3;
-    value2 = 11;
+    value1 = 3ULL;
+    value2 = 11ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{4}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 7;
-    value2 = 13;
+    value1 = 7ULL;
+    value2 = 13ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{2}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 8;
-    value2 = 17;
+    value1 = 8ULL;
+    value2 = 17ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{15}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 17;
-    value2 = 3120;
+    value1 = 17ULL;
+    value2 = 3120ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{2753}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 65537;
-    value2 = 3120;
+    value1 = 65537ULL;
+    value2 = 3120ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{2753}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 3;
-    value2 = 1000;
+    value1 = 3ULL;
+    value2 = 1000ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{667}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 999;
-    value2 = 1000;
+    value1 = 999ULL;
+    value2 = 1000ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{999}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 1000;
-    value2 = 3;
+    value1 = 1000ULL;
+    value2 = 3ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{1}, __LINE__);
     test.IsTrue(inv, __LINE__);
 
-    value1 = 2;
-    value2 = 4;
+    value1 = 2ULL;
+    value2 = 4ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{2}, __LINE__);
     test.IsFalse(inv, __LINE__);
 
-    value1 = 6;
-    value2 = 15;
+    value1 = 6ULL;
+    value2 = 15ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{3}, __LINE__);
     test.IsFalse(inv, __LINE__);
 
-    value1 = 21;
-    value2 = 7;
+    value1 = 21ULL;
+    value2 = 7ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{7}, __LINE__);
     test.IsFalse(inv, __LINE__);
 
-    value1 = 99;
-    value2 = 78;
+    value1 = 99ULL;
+    value2 = 78ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{3}, __LINE__);
     test.IsFalse(inv, __LINE__);
 
-    value1 = 0;
-    value2 = 7;
+    value1 = 0ULL;
+    value2 = 7ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{7}, __LINE__);
     test.IsFalse(inv, __LINE__);
 
-    value1 = 7;
-    value2 = 0;
+    value1 = 7ULL;
+    value2 = 0ULL;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{7}, __LINE__);
     test.IsFalse(inv, __LINE__);
 
-    value1 = 0;
-    value2 = 0;
+    value1 = 0U;
+    value2 = 0U;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{0}, __LINE__);
     test.IsFalse(inv, __LINE__);
 
-    value1 = 0;
-    value2 = 0;
+    value1 = 0U;
+    value2 = 0U;
 
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{0}, __LINE__);
@@ -3194,6 +3444,90 @@ static void TestBigInt16(QTest &test) {
     inv = value1.ModInverse(value2);
     test.IsEqual(SizeT64{value1}, SizeT64{1}, __LINE__);
     test.IsTrue(inv, __LINE__);
+
+    // Exhaustively validate division-free inverse results and the documented
+    // GCD result on failure for small odd and even moduli.
+    for (SizeT64 m = 2U; m < 48U; ++m) {
+        for (SizeT64 a = 0U; a < 96U; ++a) {
+            SizeT64 left  = a;
+            SizeT64 right = m;
+
+            while (right != 0U) {
+                const SizeT64 remainder = (left % right);
+                left                    = right;
+                right                   = remainder;
+            }
+
+            value1 = a;
+            value2 = m;
+            inv    = value1.ModInverse(value2);
+
+            if (left == 1U) {
+                test.IsTrue(inv, __LINE__);
+                test.IsEqual((a * SizeT64{value1}) % m, 1U, __LINE__);
+            } else {
+                test.IsFalse(inv, __LINE__);
+                test.IsEqual(SizeT64{value1}, left, __LINE__);
+            }
+        }
+    }
+
+    // Exercise bulk trailing-zero removal across multiple 8-bit limbs.
+    using WideBigInt = BigInt_8_128;
+
+    WideBigInt wide_value{};
+    WideBigInt wide_modulus{};
+    WideBigInt original{};
+    WideBigInt check{};
+    WideBigInt expected{};
+
+    // Both inputs are even, with different powers of two:
+    // gcd(21 * 2^75, 35 * 2^74) = 7 * 2^74.
+    wide_value = 21U;
+    wide_value.ShiftLeft(75U);
+    wide_modulus = 35U;
+    wide_modulus.ShiftLeft(74U);
+
+    inv      = wide_value.ModInverse(wide_modulus);
+    expected = 7U;
+    expected.ShiftLeft(74U);
+
+    test.IsFalse(inv, __LINE__);
+    test.IsTrue(wide_value == expected, __LINE__);
+
+    // A large power of two in the input exercises bulk shifting of *this*;
+    // the odd modulus keeps the inverse valid.
+    wide_value = 3U;
+    wide_value.ShiftLeft(70U);
+    original.Copy(wide_value);
+    wide_modulus = 101U;
+
+    inv = wide_value.ModInverse(wide_modulus);
+    check.Copy(original);
+    check.ModMul(wide_value, wide_modulus);
+
+    test.IsTrue(inv, __LINE__);
+    test.IsEqual(SizeT32{check}, 1U, __LINE__);
+
+    // A large power of two in the modulus exercises bulk shifting of v.
+    wide_value = 3U;
+    original.Copy(wide_value);
+    wide_modulus = 25U;
+    wide_modulus.ShiftLeft(70U);
+
+    inv = wide_value.ModInverse(wide_modulus);
+    check.Copy(original);
+    check.ModMul(wide_value, wide_modulus);
+
+    test.IsTrue(inv, __LINE__);
+    test.IsEqual(SizeT32{check}, 1U, __LINE__);
+
+    // Exercise FindFirstBit() and variable-distance shifts with every limb
+    // width supported by BigInt, including multi-limb values.
+    TestModInverseBulkShifts<BigInt_8_128>(test);
+    TestModInverseBulkShifts<BigInt_16_128>(test);
+    TestModInverseBulkShifts<BigInt_32_128>(test);
+    TestModInverseBulkShifts<BigInt_64_128>(test);
 }
 
 struct DoubleWidthDivisionVector {
@@ -3499,7 +3833,7 @@ static void TestBigInt19(QTest &test) {
     b_int_b.Storage()[0] = 0x01;
     b_int_b.SetIndex(0);
 
-    b_int_c.SubtractBigInt(b_int_b);
+    b_int_c.Subtract(b_int_b);
 
     test.IsEqual(b_int_c.Storage()[0], SizeT8{0xFF}, __LINE__);
     test.IsEqual(b_int_c.Storage()[1], SizeT8{0xFF}, __LINE__);
@@ -3524,7 +3858,7 @@ static void TestBigInt19(QTest &test) {
     b_int_c.Storage()[0] = 0x01;
     b_int_c.SetIndex(0);
 
-    b_int_b.SubtractBigInt(b_int_c);
+    b_int_b.Subtract(b_int_c);
 
     test.IsEqual(b_int_b.Storage()[0], SizeT8{0xFF}, __LINE__);
     test.IsEqual(b_int_b.Storage()[1], SizeT8{0xFF}, __LINE__);
@@ -3577,6 +3911,1361 @@ static void TestBigInt19(QTest &test) {
     test.IsEqual(SizeT32(b_int_a), 0U, __LINE__);
 }
 
+static void TestBigInt20(QTest &test) {
+    BigInt_8_64  b_int_a{};
+    BigInt_8_64  b_int_b{};
+    BigInt_8_128 b_int_r{};
+    BigInt_8_128 b_int_r2{};
+
+    b_int_r.SetIndex(BigInt_8_128::MaxIndex());
+
+    b_int_a = 33686018U;
+    b_int_b = 33686018U;
+
+    b_int_a.MultiplyFS(b_int_r, b_int_b);
+
+    test.IsEqual(SizeT64(b_int_r), SizeT64{1134747808696324}, __LINE__);
+
+    b_int_a = 0xFFFFFFFFFFFFFFFFULL;
+    b_int_b = 0xFFFFFFFFFFFFFFFFULL;
+
+    b_int_a.MultiplyFS(b_int_r, b_int_b);
+
+    test.IsEqual(b_int_r.Storage()[0], SizeT8{0x01}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[1], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[7], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0xFE}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[9], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0xFF}, __LINE__);
+
+    b_int_a = 0xFEDCBA9876543210ULL;
+    b_int_b = 0x0123456789ABCDEFULL;
+
+    b_int_a.MultiplyFS(b_int_r, b_int_b);
+
+    test.IsEqual(b_int_r.Storage()[0], SizeT8{0xF0}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[1], SizeT8{0x8C}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[2], SizeT8{0x61}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[3], SizeT8{0xE5}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[4], SizeT8{0x8F}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[5], SizeT8{0xD8}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[6], SizeT8{0x36}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[7], SizeT8{0x22}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0x42}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[9], SizeT8{0xD7}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[10], SizeT8{0x77}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[11], SizeT8{0xAD}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[12], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[13], SizeT8{0xFA}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[14], SizeT8{0x21}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0x01}, __LINE__);
+
+    b_int_a = 0xFF00000000000000ULL;
+    b_int_b = 0xFF00000000000000ULL;
+
+    b_int_a.MultiplyFS(b_int_r, b_int_b);
+
+    test.IsEqual(b_int_r.Storage()[14], SizeT8{0x01}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0xFE}, __LINE__);
+
+    b_int_a = 0x8000000000000001ULL;
+    b_int_b = 0xFFFFFFFFFFFFFFFEULL;
+
+    b_int_a.MultiplyFS(b_int_r, b_int_b);
+
+    test.IsEqual(b_int_r.Storage()[0], SizeT8{0xFE}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[1], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[7], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[14], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0x7F}, __LINE__);
+
+    b_int_a = 0U;
+    b_int_b = 0xFFFFFFFFFFFFFFFFULL;
+
+    b_int_a.MultiplyFS(b_int_r, b_int_b);
+
+    test.IsEqual(SizeT64(b_int_r), SizeT64{0}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0}, __LINE__);
+
+    b_int_a = 0xFFFFFFFFFFFFFFFFULL;
+    b_int_b = 1U;
+
+    b_int_a.MultiplyFS(b_int_r, b_int_b);
+
+    test.IsEqual(SizeT64(b_int_r), SizeT64{0xFFFFFFFFFFFFFFFFULL}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0}, __LINE__);
+
+    /////////////////////////////////////////////
+    b_int_a = 33686018U;
+
+    b_int_a.SquareFS(b_int_r);
+
+    test.IsEqual(SizeT64(b_int_r), SizeT64{1134747808696324}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0x00}, __LINE__);
+
+    b_int_a = 0xFFFFFFFFFFFFFFFFULL;
+
+    b_int_a.SquareFS(b_int_r);
+
+    test.IsEqual(b_int_r.Storage()[0], SizeT8{0x01}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[1], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[2], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[3], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[4], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[5], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[6], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[7], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0xFE}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[9], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[10], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[11], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[12], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[13], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[14], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0xFF}, __LINE__);
+
+    b_int_a = 0xAAAAAAAA55555555ULL;
+
+    b_int_a.SquareFS(b_int_r);
+
+    test.IsEqual(b_int_r.Storage()[0], SizeT8{0x39}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[1], SizeT8{0x8E}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[2], SizeT8{0xE3}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[3], SizeT8{0x38}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[4], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[5], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[6], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[7], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0x55}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[9], SizeT8{0x55}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[10], SizeT8{0x55}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[11], SizeT8{0x55}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[12], SizeT8{0x71}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[13], SizeT8{0x1C}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[14], SizeT8{0xC7}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0x71}, __LINE__);
+
+    b_int_a = 0xFFFFFFFF00000001ULL;
+
+    b_int_a.SquareFS(b_int_r);
+
+    test.IsEqual(b_int_r.Storage()[0], SizeT8{0x01}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[1], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[2], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[3], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[4], SizeT8{0xFE}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[5], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[6], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[7], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0x02}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[9], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[10], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[11], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[12], SizeT8{0xFE}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[13], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[14], SizeT8{0xFF}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0xFF}, __LINE__);
+
+    b_int_a = 0x8000000000000000ULL;
+
+    b_int_a.SquareFS(b_int_r);
+
+    test.IsEqual(SizeT64(b_int_r), SizeT64{0}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[14], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0x40}, __LINE__);
+
+    b_int_a = 0U;
+
+    b_int_a.SquareFS(b_int_r);
+
+    test.IsEqual(SizeT64(b_int_r), SizeT64{0}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0x00}, __LINE__);
+
+    b_int_a = 1U;
+
+    b_int_a.SquareFS(b_int_r);
+
+    test.IsEqual(SizeT64(b_int_r), SizeT64{1}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[8], SizeT8{0x00}, __LINE__);
+    test.IsEqual(b_int_r.Storage()[15], SizeT8{0x00}, __LINE__);
+
+    b_int_a = 0xFEDCBA9876543210ULL;
+
+    b_int_a.SquareFS(b_int_r);
+    b_int_a.MultiplyFS(b_int_r2, b_int_a);
+
+    SizeT32 index = 0;
+
+    do {
+        test.IsEqual(b_int_r.Storage()[index], b_int_r2.Storage()[index], __LINE__);
+        ++index;
+    } while (index <= b_int_r.MaxIndex());
+}
+
+static void TestBigInt21(QTest &test) {
+    BigInt_8_64 b_int_a{};
+    BigInt_8_64 b_int_b{};
+    BigInt_8_64 b_int_c{};
+
+    b_int_b = 17U;
+
+    // -0 mod 17 = 0
+    b_int_a = 0U;
+    b_int_c = b_int_a;
+    b_int_c.SetIndex(b_int_c.MaxIndex());
+    b_int_a.Negate(b_int_b);
+    b_int_c.NegateFS(b_int_b);
+
+    test.IsEqual(SizeT64(b_int_a), SizeT64{0}, __LINE__);
+    test.IsEqual(SizeT64(b_int_c), SizeT64{0}, __LINE__);
+
+    // -1 mod 17 = 16
+    b_int_a = 1U;
+    b_int_c = b_int_a;
+    b_int_c.SetIndex(b_int_c.MaxIndex());
+
+    b_int_a.Negate(b_int_b);
+    b_int_c.NegateFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{16}, __LINE__);
+    test.IsEqual(SizeT64(b_int_c), SizeT64{16}, __LINE__);
+
+    // -5 mod 17 = 12
+    b_int_a = 5U;
+    b_int_c = b_int_a;
+    b_int_c.SetIndex(b_int_c.MaxIndex());
+
+    b_int_a.Negate(b_int_b);
+    b_int_c.NegateFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{12}, __LINE__);
+    test.IsEqual(SizeT64(b_int_c), SizeT64{12}, __LINE__);
+
+    // -12 mod 17 = 5
+    b_int_a = 12U;
+    b_int_c = b_int_a;
+    b_int_c.SetIndex(b_int_c.MaxIndex());
+
+    b_int_a.Negate(b_int_b);
+    b_int_c.NegateFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{5}, __LINE__);
+    test.IsEqual(SizeT64(b_int_c), SizeT64{5}, __LINE__);
+
+    // -(p-1) mod p = 1
+    b_int_a = 16U;
+    b_int_c = b_int_a;
+    b_int_c.SetIndex(b_int_c.MaxIndex());
+
+    b_int_a.Negate(b_int_b);
+    b_int_c.NegateFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{1}, __LINE__);
+    test.IsEqual(SizeT64(b_int_c), SizeT64{1}, __LINE__);
+
+    b_int_b = 0x0100000000000000ULL;
+    b_int_a = 1U;
+    b_int_c = b_int_a;
+    b_int_c.SetIndex(b_int_c.MaxIndex());
+
+    b_int_a.Negate(b_int_b);
+    b_int_c.NegateFS(b_int_b);
+
+    test.IsEqual(SizeT64(b_int_a), SizeT64{0x00FFFFFFFFFFFFFFULL}, __LINE__);
+    test.IsEqual(SizeT64(b_int_c), SizeT64{0x00FFFFFFFFFFFFFFULL}, __LINE__);
+
+    b_int_b = 0x0100000000000001ULL;
+    b_int_a = 2U;
+    b_int_c = b_int_a;
+    b_int_c.SetIndex(b_int_c.MaxIndex());
+
+    b_int_a.Negate(b_int_b);
+    b_int_c.NegateFS(b_int_b);
+
+    test.IsEqual(SizeT64(b_int_a), SizeT64{0x00FFFFFFFFFFFFFFULL}, __LINE__);
+    test.IsEqual(SizeT64(b_int_c), SizeT64{0x00FFFFFFFFFFFFFFULL}, __LINE__);
+
+    b_int_b = 0xFFFFFFFFFFFFFFFFULL;
+    b_int_a = 0x8000000000000000ULL;
+    b_int_c = b_int_a;
+    b_int_c.SetIndex(b_int_c.MaxIndex());
+
+    b_int_a.Negate(b_int_b);
+    b_int_c.NegateFS(b_int_b);
+
+    test.IsEqual(SizeT64(b_int_a), SizeT64{0x7FFFFFFFFFFFFFFFULL}, __LINE__);
+    test.IsEqual(SizeT64(b_int_c), SizeT64{0x7FFFFFFFFFFFFFFFULL}, __LINE__);
+
+    b_int_b = 0xFFFFFFFFFFFFFFFFULL;
+    b_int_a = 0xFFFFFFFFFFFFFFFEULL;
+    b_int_c = b_int_a;
+    b_int_c.SetIndex(b_int_c.MaxIndex());
+
+    b_int_a.Negate(b_int_b);
+    b_int_c.NegateFS(b_int_b);
+
+    test.IsEqual(SizeT64(b_int_a), SizeT64{1}, __LINE__);
+    test.IsEqual(SizeT64(b_int_c), SizeT64{1}, __LINE__);
+
+    b_int_b = 17U;
+
+    // Condition false: preserve 5.
+    b_int_a = 5U;
+    b_int_a.NegateConditionalFS(b_int_b, 0);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{5}, __LINE__);
+
+    // Condition true: -5 mod 17 = 12.
+    b_int_a = 5U;
+    b_int_a.NegateConditionalFS(b_int_b, 1U);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{12}, __LINE__);
+
+    // Condition true, zero remains zero.
+    b_int_a = 0U;
+    b_int_a.NegateConditionalFS(b_int_b, 1U);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{0}, __LINE__);
+
+    // Condition false, maximum field element remains unchanged.
+    b_int_a = 16U;
+    b_int_a.NegateConditionalFS(b_int_b, 0);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{16}, __LINE__);
+
+    // Condition true: -16 mod 17 = 1.
+    b_int_a = 16U;
+    b_int_a.NegateConditionalFS(b_int_b, 1U);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{1}, __LINE__);
+}
+
+static void TestBigInt22(QTest &test) {
+    BigInt_8_64 b_int_a{};
+    BigInt_8_64 b_int_b{};
+
+    b_int_b = 17U;
+
+    // HalfMod(0, 17) = 0
+    b_int_a = 0U;
+    b_int_a.HalfMod(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{0}, __LINE__);
+
+    b_int_a = 0U;
+    b_int_a.HalfModFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{0}, __LINE__);
+
+    // HalfMod(1, 17) = 9
+    b_int_a = 1U;
+    b_int_a.HalfMod(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{9}, __LINE__);
+
+    b_int_a = 1U;
+    b_int_a.HalfModFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{9}, __LINE__);
+
+    // HalfMod(2, 17) = 1
+    b_int_a = 2U;
+    b_int_a.HalfMod(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{1}, __LINE__);
+
+    b_int_a = 2U;
+    b_int_a.HalfModFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{1}, __LINE__);
+
+    // HalfMod(5, 17) = 11
+    b_int_a = 5U;
+    b_int_a.HalfMod(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{11}, __LINE__);
+
+    b_int_a = 5U;
+    b_int_a.HalfModFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{11}, __LINE__);
+
+    // HalfMod(12, 17) = 6
+    b_int_a = 12U;
+    b_int_a.HalfMod(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{6}, __LINE__);
+
+    b_int_a = 12U;
+    b_int_a.HalfModFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{6}, __LINE__);
+
+    // HalfMod(16, 17) = 8
+    b_int_a = 16U;
+    b_int_a.HalfMod(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{8}, __LINE__);
+
+    b_int_a = 16U;
+    b_int_a.HalfModFS(b_int_b);
+    test.IsEqual(SizeT64(b_int_a), SizeT64{8}, __LINE__);
+
+    b_int_b = 0xFFFFFFFFFFFFFFFFULL;
+    b_int_a = 0xFFFFFFFFFFFFFFFDULL;
+
+    b_int_a.HalfModFS(b_int_b);
+
+    test.IsEqual(SizeT64(b_int_a), SizeT64{0xFFFFFFFFFFFFFFFEULL}, __LINE__);
+
+    b_int_b = 0xFFFFFFFFFFFFFFFFULL;
+    b_int_a = 0xFFFFFFFFFFFFFFFDULL;
+
+    b_int_a.HalfMod(b_int_b);
+
+    test.IsEqual(SizeT64(b_int_a), SizeT64{0xFFFFFFFFFFFFFFFEULL}, __LINE__);
+}
+
+static void TestBigInt23(QTest &test) {
+    SignedBigInt<BigInt_8_64> signed_a{};
+    SignedBigInt<BigInt_8_64> signed_b{};
+
+    // +5 + +3 = +8
+    signed_a.Value    = 5U;
+    signed_a.Negative = false;
+    signed_b.Value    = 3U;
+    signed_b.Negative = false;
+
+    signed_a.Add(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{8}, __LINE__);
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+
+    // -5 + -3 = -8
+    signed_a.Value    = 5U;
+    signed_a.Negative = true;
+    signed_b.Value    = 3U;
+    signed_b.Negative = true;
+
+    signed_a.Add(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{8}, __LINE__);
+    test.IsEqual(signed_a.Negative, true, __LINE__);
+
+    // +5 + -3 = +2
+    signed_a.Value    = 5U;
+    signed_a.Negative = false;
+    signed_b.Value    = 3U;
+    signed_b.Negative = true;
+
+    signed_a.Add(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+
+    // +3 + -5 = -2
+    signed_a.Value    = 3U;
+    signed_a.Negative = false;
+    signed_b.Value    = 5U;
+    signed_b.Negative = true;
+
+    signed_a.Add(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
+    test.IsEqual(signed_a.Negative, true, __LINE__);
+
+    // +5 + -5 = 0
+    signed_a.Value    = 5U;
+    signed_a.Negative = false;
+    signed_b.Value    = 5U;
+    signed_b.Negative = true;
+
+    signed_a.Add(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{0}, __LINE__);
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+
+    // -0 + -5 = -5
+    signed_a.Value    = 0U;
+    signed_a.Negative = true;
+    signed_b.Value    = 5U;
+    signed_b.Negative = true;
+
+    signed_a.Add(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{5}, __LINE__);
+    test.IsEqual(signed_a.Negative, true, __LINE__);
+
+    // +5 - +3 = +2
+    signed_a.Value    = 5U;
+    signed_a.Negative = false;
+    signed_b.Value    = 3U;
+    signed_b.Negative = false;
+
+    signed_a.Subtract(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+
+    // +3 - +5 = -2
+    signed_a.Value    = 3U;
+    signed_a.Negative = false;
+    signed_b.Value    = 5U;
+    signed_b.Negative = false;
+
+    signed_a.Subtract(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
+    test.IsEqual(signed_a.Negative, true, __LINE__);
+
+    // -5 - +3 = -8
+    signed_a.Value    = 5U;
+    signed_a.Negative = true;
+    signed_b.Value    = 3U;
+    signed_b.Negative = false;
+
+    signed_a.Subtract(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{8}, __LINE__);
+    test.IsEqual(signed_a.Negative, true, __LINE__);
+
+    // +5 - -3 = +8
+    signed_a.Value    = 5U;
+    signed_a.Negative = false;
+    signed_b.Value    = 3U;
+    signed_b.Negative = true;
+
+    signed_a.Subtract(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{8}, __LINE__);
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+
+    // -5 - -3 = -2
+    signed_a.Value    = 5U;
+    signed_a.Negative = true;
+    signed_b.Value    = 3U;
+    signed_b.Negative = true;
+
+    signed_a.Subtract(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{2}, __LINE__);
+    test.IsEqual(signed_a.Negative, true, __LINE__);
+
+    // -5 - -5 = 0
+    signed_a.Value    = 5U;
+    signed_a.Negative = true;
+    signed_b.Value    = 5U;
+    signed_b.Negative = true;
+
+    signed_a.Subtract(signed_b);
+
+    test.IsEqual(SizeT64(signed_a.Value), SizeT64{0}, __LINE__);
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+
+    SignedBigInt<BigInt_8_128> signed_wide{};
+    SignedBigInt<BigInt_8_64>  signed_small{};
+
+    // +1000 + -300 = +700
+    signed_wide.Value    = 1000U;
+    signed_wide.Negative = false;
+
+    signed_small.Value    = 300U;
+    signed_small.Negative = true;
+
+    signed_wide.Add(signed_small);
+
+    test.IsEqual(SizeT64(signed_wide.Value), SizeT64{700}, __LINE__);
+    test.IsEqual(signed_wide.Negative, false, __LINE__);
+
+    // +300 - +1000 = -700
+    signed_wide.Value    = 300U;
+    signed_wide.Negative = false;
+
+    signed_small.Value    = 1000U;
+    signed_small.Negative = false;
+
+    signed_wide.Subtract(signed_small);
+
+    test.IsEqual(SizeT64(signed_wide.Value), SizeT64{700}, __LINE__);
+    test.IsEqual(signed_wide.Negative, true, __LINE__);
+
+    // Exercise carry across the original 64-bit boundary.
+    signed_wide.Value    = 0xFFFFFFFFFFFFFFFFULL;
+    signed_wide.Negative = false;
+
+    signed_small.Value    = 1U;
+    signed_small.Negative = false;
+
+    signed_wide.Add(signed_small);
+
+    test.IsEqual(signed_wide.Value.Storage()[0], SizeT8{0}, __LINE__);
+    test.IsEqual(signed_wide.Value.Storage()[7], SizeT8{0}, __LINE__);
+    test.IsEqual(signed_wide.Value.Storage()[8], SizeT8{1}, __LINE__);
+    test.IsEqual(signed_wide.Negative, false, __LINE__);
+
+    // +5 -> -5
+    signed_a.Value    = 5U;
+    signed_a.Negative = false;
+
+    signed_a.Negate();
+
+    test.IsEqual(signed_a.Negative, true, __LINE__);
+
+    // -5 -> +5
+    signed_a.Negate();
+
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+
+    // -0 -> +0
+    signed_a.Value    = 0U;
+    signed_a.Negative = true;
+
+    signed_a.Negate();
+
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+
+    // +0 -> +0
+    signed_a.Negate();
+
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+
+    signed_a.Value    = 5U;
+    signed_a.Negative = false;
+
+    signed_a.Add(signed_a);
+
+    test.IsEqual(signed_a.Negative, false, __LINE__);
+    test.IsEqual(SizeT32(signed_a.Value), SizeT32{10}, __LINE__);
+}
+
+static void TestBigInt24(QTest &test, StringStream<char> &stream) {
+    using Number = BigInt_8_128::NumberType;
+
+    BigInt_8_128 value{};
+    BigInt_8_128 right{};
+    BigInt_8_128 modulus{};
+
+    // --------------------------------------------------------
+    // AddModFS: no modular reduction required.
+    // 3 + 5 = 8
+    // --------------------------------------------------------
+
+    value   = 3U;
+    right   = 5U;
+    modulus = 17U;
+
+    value.AddModFS(right, modulus);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "8", __LINE__);
+
+    // --------------------------------------------------------
+    // AddModFS: subtraction of modulus required.
+    // (13 + 11) % 17 = 7
+    // --------------------------------------------------------
+
+    value   = 13U;
+    right   = 11U;
+    modulus = 17U;
+
+    value.AddModFS(right, modulus);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "7", __LINE__);
+
+    // --------------------------------------------------------
+    // AddModFS: carry between 8-bit limbs.
+    // (180 + 190) % 200 = 170
+    // --------------------------------------------------------
+
+    value   = 180U;
+    right   = 190U;
+    modulus = 200U;
+
+    value.AddModFS(right, modulus);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "170", __LINE__);
+
+    // --------------------------------------------------------
+    // AddModFS: carry beyond the entire storage width.
+    // modulus = 2^128 - 1
+    // value   = right = modulus - 1
+    //
+    // (value + right) % modulus = modulus - 2
+    // --------------------------------------------------------
+
+    const SizeT32 max_index = BigInt_8_128::MaxIndex();
+
+    modulus.SetIndex(max_index);
+
+    for (SizeT32 index = 0; index <= max_index; ++index) {
+        modulus.Storage()[index] = static_cast<Number>(~Number{0});
+    }
+
+    value.Copy(modulus);
+    value.Subtract(Number{1});
+
+    right.Copy(value);
+
+    value.AddModFS(right, modulus);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "340282366920938463463374607431768211453", __LINE__);
+
+    // --------------------------------------------------------
+    // SubtractModFS: no underflow.
+    // (13 - 11) % 17 = 2
+    // --------------------------------------------------------
+
+    value   = 13U;
+    right   = 11U;
+    modulus = 17U;
+
+    value.SubtractModFS(right, modulus);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "2", __LINE__);
+
+    // --------------------------------------------------------
+    // SubtractModFS: underflow and modular correction.
+    // (3 - 9) % 17 = 11
+    // --------------------------------------------------------
+
+    value   = 3U;
+    right   = 9U;
+    modulus = 17U;
+
+    value.SubtractModFS(right, modulus);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "11", __LINE__);
+
+    // --------------------------------------------------------
+    // SubtractModFS: borrow across multiple 8-bit limbs.
+    // (1 - 256) % 257 = 2
+    // --------------------------------------------------------
+
+    value   = 1U;
+    right   = 256U;
+    modulus = 257U;
+
+    value.SubtractModFS(right, modulus);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "2", __LINE__);
+
+    // --------------------------------------------------------
+    // SubtractModFS: borrow across the entire storage width.
+    // modulus = 2^128 - 1
+    // value   = 0
+    // right   = modulus - 1
+    //
+    // (0 - right) % modulus = 1
+    // --------------------------------------------------------
+
+    value.Clear();
+
+    right.Copy(modulus);
+    right.Subtract(Number{1});
+
+    value.SubtractModFS(right, modulus);
+
+    BigIntToStream(stream, value);
+    test.IsEqual(stream, "1", __LINE__);
+}
+
+static void TestBigInt25(QTest &test) {
+    {
+        BigInt_8_128 value{};
+        BigInt_8_128 modulus{17U};
+
+        auto Check = [&](BigInt_8_128::NumberType initial, BigInt_8_128::NumberType condition,
+                         BigInt_8_128::NumberType odd, SizeT32 expected) noexcept {
+            value = initial;
+
+            value.NegateConditionalMaskFS(modulus, condition, odd);
+
+            test.IsEqual(SizeT32(value), expected, __LINE__);
+        };
+
+        Check(5, 0, 0, 0U);
+        Check(5, 0, 1, 5U);
+        Check(5, 1, 0, 0U);
+        Check(5, 1, 1, 12U);
+
+        Check(0, 1, 1, 0U);
+        Check(1, 1, 1, 16U);
+        Check(16, 1, 1, 1U);
+    }
+
+    {
+        DivstepTestBigInt modulus{};
+        DivstepTestBigInt v{};
+        DivstepTestBigInt r{};
+        DivstepTestState  f{};
+        DivstepTestState  g{};
+        DivstepTestBigInt scratch{};
+
+        SizeT64I delta = 0;
+
+        auto Initialize = [&](SizeT64I initial_delta, SizeT64I initial_f, SizeT64I initial_g) noexcept {
+            SetUnsigned32(modulus, 17U);
+
+            SetTwosComplement(f, initial_f);
+            SetTwosComplement(g, initial_g);
+
+            SetUnsigned32(v, 0U);
+            SetUnsigned32(r, 1U);
+
+            delta = initial_delta;
+        };
+
+        auto Check = [&](SizeT64I expected_delta, SizeT64I expected_f, SizeT64I expected_g, SizeT32 expected_v,
+                         SizeT32 expected_r, SizeT32 line) noexcept {
+            test.IsEqual(delta, expected_delta, line);
+
+            test.IsEqual(IsTwosComplement(f, expected_f), true, line);
+
+            test.IsEqual(IsTwosComplement(g, expected_g), true, line);
+
+            test.IsEqual(GetUnsigned32(v), expected_v, line);
+            test.IsEqual(GetUnsigned32(r), expected_r, line);
+        };
+
+        // --------------------------------------------------------
+        // Case 1: delta > 0 and g is odd.
+        //
+        // (1, 17, 5) -> (0, 5, -6)
+        // v = 1
+        // r = (1 - 0) / 2 mod 17 = 9
+        // --------------------------------------------------------
+
+        Initialize(1, 17, 5);
+
+        DivstepTestBigInt::DivstepFS(delta, f, g, v, r, modulus, scratch);
+
+        Check(0, 5, -6, 1, 9, __LINE__);
+
+        // --------------------------------------------------------
+        // Case 2: delta <= 0 and g is odd.
+        //
+        // (0, 17, 5) -> (1, 17, 11)
+        // v = 0
+        // r = (1 + 0) / 2 mod 17 = 9
+        // --------------------------------------------------------
+
+        Initialize(0, 17, 5);
+
+        DivstepTestBigInt::DivstepFS(delta, f, g, v, r, modulus, scratch);
+
+        Check(1, 17, 11, 0, 9, __LINE__);
+
+        // --------------------------------------------------------
+        // Case 3: g is even.
+        //
+        // (1, 17, 4) -> (2, 17, 2)
+        // v = 0
+        // r = 1 / 2 mod 17 = 9
+        // --------------------------------------------------------
+
+        Initialize(1, 17, 4);
+
+        DivstepTestBigInt::DivstepFS(delta, f, g, v, r, modulus, scratch);
+
+        Check(2, 17, 2, 0, 9, __LINE__);
+
+        // --------------------------------------------------------
+        // Case 4: Exercise coefficient addition and subtraction
+        // with nonzero coefficients over successive steps.
+        //
+        // Initial: (1, 17, 7), v=0, r=1
+        //
+        // Step 1: (0, 7, -5), v=1, r=9
+        // Step 2: (1, 7,  1), v=1, r=5
+        // Step 3: (0, 1, -3), v=5, r=2
+        // Step 4: (1, 1, -1), v=5, r=12
+        // --------------------------------------------------------
+
+        Initialize(1, 17, 7);
+
+        DivstepTestBigInt::DivstepFS(delta, f, g, v, r, modulus, scratch);
+
+        Check(0, 7, -5, 1, 9, __LINE__);
+
+        DivstepTestBigInt::DivstepFS(delta, f, g, v, r, modulus, scratch);
+
+        Check(1, 7, 1, 1, 5, __LINE__);
+
+        DivstepTestBigInt::DivstepFS(delta, f, g, v, r, modulus, scratch);
+
+        Check(0, 1, -3, 5, 2, __LINE__);
+
+        DivstepTestBigInt::DivstepFS(delta, f, g, v, r, modulus, scratch);
+
+        Check(1, 1, -1, 5, 12, __LINE__);
+    }
+    /////////////////////////////////
+    {
+        using TestBigInt  = DivstepTestBigInt;
+        using StateBigInt = DivstepTestState;
+        DivstepTestBigInt scratch{};
+
+        constexpr SizeT32 BITS = TestBigInt::TotalBitWidth();
+
+        constexpr SizeT32 DIVSTEP_COUNT = (BITS < 46U) ? ((49U * BITS + 80U) / 17U) : ((49U * BITS + 57U) / 17U);
+
+        static_assert(DIVSTEP_COUNT == 50U);
+
+        auto TestCase = [&](SizeT32 modulus_value, SizeT32 input_value, SizeT32 line) noexcept {
+            TestBigInt modulus{};
+            TestBigInt v{};
+            TestBigInt r{};
+
+            StateBigInt f{};
+            StateBigInt g{};
+
+            SetUnsigned32(modulus, modulus_value);
+
+            SetTwosComplement(f, modulus_value);
+            SetTwosComplement(g, input_value);
+
+            SetUnsigned32(v, 0U);
+            SetUnsigned32(r, 1U);
+
+            SizeT64I delta = 1;
+
+            // Fixed iteration count, independent of the input.
+            for (SizeT32 index = 0; index < DIVSTEP_COUNT; ++index) {
+                TestBigInt::DivstepFS(delta, f, g, v, r, modulus, scratch);
+            }
+
+            const SizeT32 gcd = TestGCD(modulus_value, input_value);
+
+            const bool f_positive = IsTwosComplement(f, static_cast<SizeT64I>(gcd));
+
+            const bool f_negative = IsTwosComplement(f, -static_cast<SizeT64I>(gcd));
+
+            const bool g_zero = IsFixedZero(g);
+
+            test.IsEqual(f_positive | f_negative, true, line);
+            test.IsEqual(g_zero, true, line);
+
+            // Verify the coefficient invariants:
+            //
+            // f = v * original_input (mod modulus)
+            // g = r * original_input (mod modulus)
+
+            const SizeT32 v_value = GetUnsigned32(v);
+            const SizeT32 r_value = GetUnsigned32(r);
+
+            const SizeT64I signed_f = f_negative ? -static_cast<SizeT64I>(gcd) : static_cast<SizeT64I>(gcd);
+
+            const SizeT32 f_mod = static_cast<SizeT32>((signed_f % modulus_value + modulus_value) % modulus_value);
+
+            const SizeT32 f_coefficient =
+                static_cast<SizeT32>((static_cast<SizeT64>(v_value) * input_value) % modulus_value);
+
+            const SizeT32 g_coefficient =
+                static_cast<SizeT32>((static_cast<SizeT64>(r_value) * input_value) % modulus_value);
+
+            test.IsEqual(v_value < modulus_value, true, line);
+            test.IsEqual(r_value < modulus_value, true, line);
+
+            test.IsEqual(f_mod, f_coefficient, line);
+            test.IsEqual(g_coefficient, SizeT32{0}, line);
+
+            // Verify invertibility and the final inverse.
+            const bool invertible = (gcd == 1U);
+
+            const bool f_is_one = IsTwosComplement(f, 1) || IsTwosComplement(f, -1);
+
+            test.IsEqual(f_is_one, invertible, line);
+
+            if (invertible) {
+                // Find an independent reference inverse by enumeration.
+                SizeT32 expected_inverse = 0;
+                bool    found            = false;
+
+                for (SizeT32 candidate = 1U; (candidate < modulus_value) && !found; ++candidate) {
+                    if (((static_cast<SizeT64>(input_value) * candidate) % modulus_value) == 1U) {
+                        expected_inverse = candidate;
+                        found            = true;
+                    }
+                }
+
+                // If f = -1, the inverse is -v modulo modulus.
+                const SizeT32 actual_inverse = f_negative ? ((modulus_value - v_value) % modulus_value) : v_value;
+
+                test.IsEqual(found, true, line);
+                test.IsEqual(actual_inverse, expected_inverse, line);
+            }
+        };
+
+        // Exhaustively test all inputs for every odd 8-bit modulus.
+        for (SizeT32 modulus = 3U; modulus <= 255U; modulus += 2U) {
+            for (SizeT32 input = 0U; input < modulus; ++input) {
+                TestCase(modulus, input, __LINE__);
+            }
+        }
+
+        // Exercise the upper byte and maximum 16-bit modulus capacity.
+        TestCase(257U, 0U, __LINE__);
+        TestCase(257U, 1U, __LINE__);
+        TestCase(257U, 128U, __LINE__);
+        TestCase(257U, 256U, __LINE__);
+
+        TestCase(65521U, 0U, __LINE__);
+        TestCase(65521U, 1U, __LINE__);
+        TestCase(65521U, 32760U, __LINE__);
+        TestCase(65521U, 65520U, __LINE__);
+
+        TestCase(65535U, 0U, __LINE__);
+        TestCase(65535U, 1U, __LINE__);
+        TestCase(65535U, 15U, __LINE__);
+        TestCase(65535U, 32768U, __LINE__);
+        TestCase(65535U, 65534U, __LINE__);
+    }
+}
+
+static void TestBigInt26(QTest &test) {
+    BigInt_8_128 value{};
+    BigInt_8_128 modulus{};
+
+    // 7^-1 mod 17 = 5.
+    value   = 7U;
+    modulus = 17U;
+
+    value.ModInverseFS(modulus);
+
+    test.IsEqual(SizeT32(value), 5U, __LINE__);
+
+    // 3^-1 mod 17 = 6.
+    value   = 3U;
+    modulus = 17U;
+
+    value.ModInverseFS(modulus);
+    test.IsEqual(SizeT32(value), 6U, __LINE__);
+
+    // 6 has no inverse modulo 15.
+    // DivstepFS supports odd composite moduli, not only primes.
+    value   = 6U;
+    modulus = 15U;
+
+    value.ModInverseFS(modulus);
+    test.IsEqual(SizeT32(value), SizeT8{0U}, __LINE__);
+
+    // Zero has no inverse.
+    value   = 0U;
+    modulus = 17U;
+
+    value.ModInverseFS(modulus);
+    test.IsEqual(SizeT32(value), SizeT8{0U}, __LINE__);
+
+    // Input can be greater than modulus.
+    // 24^-1 mod 17 = 5.
+    value   = 24U;
+    modulus = 17U;
+
+    value.ModInverseFS(modulus);
+    test.IsEqual(SizeT32(value), 5U, __LINE__);
+}
+
+static void TestBigInt27(QTest &test) {
+    using BigInt8_16 = BigInt<SizeT8, 16U>;
+    using BigInt8_24 = BigInt<SizeT8, 24U>;
+    using BigInt8_32 = BigInt<SizeT8, 32U>;
+
+    // Copying a wider value that has no retained nonzero limbs must produce zero.
+    {
+        BigInt8_24 source{0x010000U};
+        BigInt8_16 destination{0xABCDU};
+
+        destination.Copy(source);
+
+        test.IsEqual(destination.Index(), 0U, __LINE__);
+        test.IsEqual(destination.Storage()[0], SizeT8{0}, __LINE__);
+        test.IsEqual(destination.Storage()[1], SizeT8{0}, __LINE__);
+        test.IsTrue(destination.IsZero(), __LINE__);
+    }
+
+    // Copying a wider value must preserve every destination limb that fits.
+    {
+        BigInt8_24 source{0x01ABCDU};
+        BigInt8_16 destination{0x1234U};
+
+        destination.Copy(source);
+
+        test.IsEqual(destination.Storage()[0], SizeT8{0xCD}, __LINE__);
+        test.IsEqual(destination.Storage()[1], SizeT8{0xAB}, __LINE__);
+        test.IsEqual(destination.Index(), 1U, __LINE__);
+        test.IsEqual(SizeT16{destination}, SizeT16{0xABCDU}, __LINE__);
+    }
+
+    // CopyRange supports an overlapping self-copy toward lower limb indices.
+    {
+        BigInt8_32 value{0x44332211U};
+
+        value.CopyRange(value, 1U, 3U);
+
+        test.IsEqual(SizeT32{value}, SizeT32{0x00443322U}, __LINE__);
+        test.IsEqual(value.Index(), 2U, __LINE__);
+    }
+
+    // OR preserves destination limbs above the source's active range.
+    {
+        BigInt8_32 destination{0x123456U};
+        BigInt8_16 source{0xFFU};
+
+        destination.Or(source);
+
+        test.IsEqual(SizeT32{destination}, SizeT32{0x1234FFU}, __LINE__);
+        test.IsEqual(destination.Index(), 2U, __LINE__);
+        test.IsEqual(destination.Storage()[1], SizeT8{0x34}, __LINE__);
+        test.IsEqual(destination.Storage()[2], SizeT8{0x12}, __LINE__);
+    }
+
+    // OR does not extend the destination when the source has more active limbs.
+    {
+        BigInt8_16 destination{0xABCDU};
+        BigInt8_24 source{0x123456U};
+
+        destination.Or(source);
+
+        test.IsEqual(SizeT16{destination}, SizeT16{0xBFDFU}, __LINE__);
+        test.IsEqual(destination.Index(), 1U, __LINE__);
+    }
+
+    // Comparisons support different capacities when the limb widths match.
+    {
+        BigInt8_16 smaller{0x00FFU};
+        BigInt8_24 larger{0x0100U};
+        BigInt8_32 equal_value{0x0100U};
+
+        test.IsTrue(BigInt8_16::IsLess(smaller, larger), __LINE__);
+        test.IsTrue(BigInt8_24::IsEqual(larger, equal_value), __LINE__);
+        test.IsTrue(BigInt8_32::IsGreater(equal_value, smaller), __LINE__);
+    }
+
+    // Divide supports the divisor aliasing the original dividend.
+    {
+        BigInt8_32 dividend{0xABCDU};
+        BigInt8_32 remainder{};
+
+        dividend.Divide(remainder, dividend);
+
+        test.IsEqual(dividend.Storage()[0], SizeT8{1U}, __LINE__);
+        test.IsEqual(dividend.Index(), 0U, __LINE__);
+        test.IsTrue(remainder.IsZero(), __LINE__);
+    }
+
+    // Modular exponentiation supports the base and modulus being the same object.
+    {
+        BigInt8_32 base_and_modulus{7U};
+        BigInt8_32 exponent{3U};
+
+        base_and_modulus.ModExp(exponent, base_and_modulus);
+
+        test.IsTrue(base_and_modulus.IsZero(), __LINE__);
+        test.IsEqual(exponent.Storage()[0], SizeT8{1U}, __LINE__);
+    }
+
+    // A zero exponent must preserve the original modulus during the alias check.
+    {
+        BigInt8_32 base_and_modulus{7U};
+        BigInt8_32 exponent{};
+
+        base_and_modulus.ModExp(exponent, base_and_modulus);
+
+        test.IsEqual(SizeT32{base_and_modulus}, SizeT32{1U}, __LINE__);
+        test.IsTrue(exponent.IsZero(), __LINE__);
+    }
+
+    // The precomputed-Barrett overload must support the same zero-exponent alias.
+    {
+        BigInt8_32          base_and_modulus{7U};
+        BigInt8_32          exponent{};
+        BigInt<SizeT8, 48U> mu{};
+
+        BigInt8_32::ComputeBarrettMu(mu, base_and_modulus);
+        base_and_modulus.ModExpBarrett(exponent, base_and_modulus, mu);
+
+        test.IsEqual(SizeT32{base_and_modulus}, SizeT32{1U}, __LINE__);
+    }
+
+    // Modulus one still produces zero when base and modulus alias.
+    {
+        BigInt8_32 base_and_modulus{1U};
+        BigInt8_32 exponent{};
+
+        base_and_modulus.ModExp(exponent, base_and_modulus);
+
+        test.IsTrue(base_and_modulus.IsZero(), __LINE__);
+    }
+
+    // ModInverseFS reads all modulus limbs before overwriting the current value,
+    // so the modulus may alias the input.
+    {
+        BigInt8_32 value{7U};
+
+        value.ModInverseFS(value);
+
+        test.IsTrue(value.IsZero(), __LINE__);
+    }
+
+    // Modular multiplication supports the right operand aliasing the base.
+    {
+        BigInt8_32 value{5U};
+        BigInt8_32 modulus{13U};
+
+        value.ModMul(value, modulus);
+
+        test.IsEqual(SizeT32{value}, SizeT32{12U}, __LINE__);
+    }
+}
+
+template <typename Number_T, SizeT32 Width_T>
+struct BigIntMultiplyAddTestAccess : BigInt<Number_T, Width_T> {
+    using Base = BigInt<Number_T, Width_T>;
+
+    static Number_T Test(Number_T a, Number_T b, Number_T c, Number_T d, Number_T accumulator, Number_T carry,
+                         Number_T carry_high, Number_T &low, Number_T &upper) noexcept {
+        return Base::multiplyAdd(a, b, c, d, accumulator, carry, carry_high, low, upper);
+    }
+};
+
+template <typename Number_T>
+static bool AddMultiplyAddReferenceLimb(Number_T (&result)[3], SizeT32 index, Number_T value) noexcept {
+    while (value != 0) {
+        if (index >= 3U) {
+            return true;
+        }
+
+        const Number_T previous = result[index];
+        result[index]           = static_cast<Number_T>(previous + value);
+        value                   = static_cast<Number_T>(result[index] < previous);
+        ++index;
+    }
+
+    return false;
+}
+
+template <typename Number_T, SizeT32 Width_T>
+static bool AddMultiplyAddReferenceProduct(Number_T (&result)[3], Number_T a, Number_T b) noexcept {
+    Number_T multiplicand_low  = a;
+    Number_T multiplicand_high = 0;
+    bool     overflow          = false;
+
+    // Build the product with shift-and-add, independently of the limb backend.
+    for (SizeT32 bit = 0; bit < Width_T; ++bit) {
+        if ((b & Number_T{1}) != 0) {
+            overflow |= AddMultiplyAddReferenceLimb(result, 0U, multiplicand_low);
+            overflow |= AddMultiplyAddReferenceLimb(result, 1U, multiplicand_high);
+        }
+
+        b >>= 1U;
+        multiplicand_high = static_cast<Number_T>((multiplicand_high << 1U) | (multiplicand_low >> (Width_T - 1U)));
+        multiplicand_low <<= 1U;
+    }
+
+    return overflow;
+}
+
+template <typename Number_T, SizeT32 Width_T>
+static void TestMultiplyAddCase(QTest &test, Number_T a, Number_T b, Number_T c, Number_T d, Number_T accumulator,
+                                Number_T carry, Number_T carry_high) {
+    Number_T expected[3]{};
+    bool     overflow = false;
+
+    // Build the reference result from two independently calculated products,
+    // then add each input limb independently.
+    overflow |= AddMultiplyAddReferenceProduct<Number_T, Width_T>(expected, a, b);
+    overflow |= AddMultiplyAddReferenceProduct<Number_T, Width_T>(expected, c, d);
+
+    overflow |= AddMultiplyAddReferenceLimb(expected, 0U, accumulator);
+    overflow |= AddMultiplyAddReferenceLimb(expected, 0U, carry);
+    overflow |= AddMultiplyAddReferenceLimb(expected, 1U, carry_high);
+
+    Number_T       low   = 0;
+    Number_T       upper = 0;
+    const Number_T middle =
+        BigIntMultiplyAddTestAccess<Number_T, Width_T>::Test(a, b, c, d, accumulator, carry, carry_high, low, upper);
+
+    test.IsTrue(!overflow, __LINE__);
+    test.IsEqual(low, expected[0], __LINE__);
+    test.IsEqual(middle, expected[1], __LINE__);
+    test.IsEqual(upper, expected[2], __LINE__);
+}
+
+template <typename Number_T, SizeT32 Width_T>
+static void TestMultiplyAddWidth(QTest &test) {
+    const Number_T max = static_cast<Number_T>(~Number_T{0});
+
+    // All maximum inputs exercise low-limb carry, multiple middle-limb
+    // carries, and the highest output limb.
+    TestMultiplyAddCase<Number_T, Width_T>(test, max, max, max, max, max, max, max);
+    TestMultiplyAddCase<Number_T, Width_T>(test, 0, max, max, 0, max, max, max);
+    TestMultiplyAddCase<Number_T, Width_T>(test, max, 1, max, 1, max, max, 0);
+    TestMultiplyAddCase<Number_T, Width_T>(test, 1, 1, 1, 1, 0, 0, max);
+    TestMultiplyAddCase<Number_T, Width_T>(test, 0, 0, 0, 0, 0, 0, 0);
+
+    // Deterministic varied inputs exercise the carry combinations without
+    // relying on a platform-specific wider integer type.
+    SizeT64 state = 0x9E3779B97F4A7C15ULL;
+
+    auto next = [&state]() noexcept -> Number_T {
+        state ^= (state >> 12U);
+        state ^= (state << 25U);
+        state ^= (state >> 27U);
+        state *= 0x2545F4914F6CDD1DULL;
+        return static_cast<Number_T>(state);
+    };
+
+    for (SizeT32 index = 0; index < 128U; ++index) {
+        TestMultiplyAddCase<Number_T, Width_T>(test, next(), next(), next(), next(), next(), next(), next());
+    }
+}
+
+static void TestBigInt28(QTest &test) {
+    TestMultiplyAddWidth<SizeT8, 8U>(test);
+    TestMultiplyAddWidth<SizeT16, 16U>(test);
+    TestMultiplyAddWidth<SizeT32, 32U>(test);
+    TestMultiplyAddWidth<SizeT64, 64U>(test);
+}
+
+static void TestBigInt29(QTest &test) {
+    using BigInt8_16 = BigInt<SizeT8, 16U>;
+    using BigInt8_32 = BigInt<SizeT8, 32U>;
+
+    // A shorter low product must clear limbs left by a previous wider result.
+    {
+        BigInt8_16 left{0xFFU};
+        BigInt8_16 right{0xFFU};
+        BigInt8_32 result{0x12345678U};
+
+        left.MultiplyLow(result, right, 1U);
+
+        test.IsEqual(SizeT32{result}, SizeT32{1U}, __LINE__);
+        test.IsEqual(result.Index(), 0U, __LINE__);
+        test.IsEqual(result.Storage()[1], SizeT8{0}, __LINE__);
+        test.IsEqual(result.Storage()[2], SizeT8{0}, __LINE__);
+        test.IsEqual(result.Storage()[3], SizeT8{0}, __LINE__);
+    }
+
+    // Requesting zero product limbs clears the previous result.
+    {
+        BigInt8_16 left{0x1234U};
+        BigInt8_16 right{0x5678U};
+        BigInt8_32 result{0x12345678U};
+
+        left.MultiplyLow(result, right, 0U);
+
+        test.IsTrue(result.IsZero(), __LINE__);
+        test.IsEqual(result.Index(), 0U, __LINE__);
+        test.IsEqual(result.Storage()[1], SizeT8{0}, __LINE__);
+        test.IsEqual(result.Storage()[2], SizeT8{0}, __LINE__);
+        test.IsEqual(result.Storage()[3], SizeT8{0}, __LINE__);
+    }
+
+    // Squaring a smaller active value must clear all limbs from a prior result.
+    {
+        BigInt8_16 source{3U};
+        BigInt8_32 result{0x12345678U};
+
+        source.Square(result);
+
+        test.IsEqual(SizeT32{result}, SizeT32{9U}, __LINE__);
+        test.IsEqual(result.Index(), 0U, __LINE__);
+        test.IsEqual(result.Storage()[1], SizeT8{0}, __LINE__);
+        test.IsEqual(result.Storage()[2], SizeT8{0}, __LINE__);
+        test.IsEqual(result.Storage()[3], SizeT8{0}, __LINE__);
+    }
+}
+
 static int RunBigIntTests() {
     StringStream<char> stream{};
     QTest              test{"BigInt.hpp", __FILE__};
@@ -3599,12 +5288,22 @@ static int RunBigIntTests() {
     test.Test("BigInt Test 14", TestBigInt14, false, stream);
     test.Test("BigInt Test 15", TestBigInt15, false, stream);
 
-    stream.Reset();
+    test.Test("BigInt Test 16", TestBigInt16, false);
+    test.Test("BigInt Test 17", TestBigInt17, false);
+    test.Test("BigInt Test 18", TestBigInt18, false);
+    test.Test("BigInt Test 19", TestBigInt19, false);
+    test.Test("BigInt Test 20", TestBigInt20, false);
+    test.Test("BigInt Test 21", TestBigInt21, false);
+    test.Test("BigInt Test 22", TestBigInt22, false);
+    test.Test("BigInt Test 23", TestBigInt23, false);
+    test.Test("BigInt Test 24", TestBigInt24, false, stream);
+    test.Test("BigInt Test 25", TestBigInt25, false);
+    test.Test("BigInt Test 26", TestBigInt26, false);
+    test.Test("BigInt Test 27", TestBigInt27, false);
+    test.Test("BigInt Test 28", TestBigInt28, false);
+    test.Test("BigInt Test 29", TestBigInt29, false);
 
-    test.Test("BigInt Test 16", TestBigInt16);
-    test.Test("BigInt Test 17", TestBigInt17);
-    test.Test("BigInt Test 18", TestBigInt18);
-    test.Test("BigInt Test 19", TestBigInt19);
+    stream.Reset();
 
     return test.EndTests();
 }
