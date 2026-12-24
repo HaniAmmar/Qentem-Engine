@@ -4832,8 +4832,8 @@ static void TestBigInt25(QTest &test) {
 
             const bool g_zero = IsFixedZero(g);
 
-            test.IsEqual(f_positive | f_negative, true, line);
-            test.IsEqual(g_zero, true, line);
+            test.IsTrue((f_positive | f_negative), line);
+            test.IsTrue(g_zero, line);
 
             // Verify the coefficient invariants:
             //
@@ -4853,8 +4853,8 @@ static void TestBigInt25(QTest &test) {
             const SizeT32 g_coefficient =
                 static_cast<SizeT32>((static_cast<SizeT64>(r_value) * input_value) % modulus_value);
 
-            test.IsEqual(v_value < modulus_value, true, line);
-            test.IsEqual(r_value < modulus_value, true, line);
+            test.IsTrue((v_value < modulus_value), line);
+            test.IsTrue((r_value < modulus_value), line);
 
             test.IsEqual(f_mod, f_coefficient, line);
             test.IsEqual(g_coefficient, SizeT32{0}, line);
@@ -4881,7 +4881,7 @@ static void TestBigInt25(QTest &test) {
                 // If f = -1, the inverse is -v modulo modulus.
                 const SizeT32 actual_inverse = f_negative ? ((modulus_value - v_value) % modulus_value) : v_value;
 
-                test.IsEqual(found, true, line);
+                test.IsTrue(found, line);
                 test.IsEqual(actual_inverse, expected_inverse, line);
             }
         };
