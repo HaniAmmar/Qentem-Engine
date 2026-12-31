@@ -1,31 +1,35 @@
 /**
  * @file Reserver.hpp
- * @brief High-performance memory reservation system with zero internal metadata.
+ * @brief High-performance memory reservation system with metadata-free typed allocations.
  *
  * This file implements Qentem's low-level allocator, Reserver, a deterministic
  * memory reservation and reuse system designed for high-performance applications
  * that require predictable allocation behavior and minimal overhead.
  *
- * Memory is managed through fixed-size blocks that are divided and tracked using
- * compact external bit tables. Allocations contain no internal headers or
- * per-region metadata, preserving clean memory boundaries and maximizing usable
- * space. Region tracking, reuse, and coalescence are performed entirely outside
- * the allocated memory itself.
+ * Memory is managed through fixed-size blocks. Each block stores its descriptor,
+ * allocation bitfield table, and usable allocation region in one operating-system
+ * reservation. The bitfield table is outside user allocations, so user-visible
+ * typed Reserve() regions contain no allocator headers or per-region metadata.
+ * The libc-compatible adapter functions intentionally store a size header
+ * immediately before their user-visible pointers.
  *
- * Reserver is built around thread-local arenas to eliminate synchronization
- * overhead and improve cache locality. Each thread maintains its own independent
- * arena, allowing allocation and release operations to execute without locking
- * while preserving deterministic behavior and efficient memory reuse.
+ * The Reserver facade owns a thread-local ReserverCore instance by default,
+ * allowing each thread to allocate and release memory without contending on a
+ * shared arena. ReserverCore can also be instantiated directly when explicit
+ * arena ownership is required.
  *
  * Features:
- *  - Zero internal metadata: allocated memory remains clean and unencumbered.
- *  - External bitfield-based region tracking for fast reuse and coalescence.
- *  - Thread-local arenas for scalable, contention-free allocation.
+ *  - No per-allocation metadata for typed Reserve() allocations; libc-style
+ *    adapters use a size header immediately before the returned pointer.
+ *  - Per-block bitfield tracking stored alongside, but outside, user allocations.
+ *  - Stable block descriptors embedded in their backing reservations.
+ *  - Thread-local arenas through the Reserver facade.
  *  - Fixed block sizing with efficient first-fit region selection.
  *  - Supports `MemoryRecord` for allocation tracking and debugging.
  *
- * @warning Arenas are thread-local and must only be accessed by their owning
- *          thread. Concurrent access to the same arena is unsupported.
+ * @warning A ReserverCore instance is not internally synchronized. Do not
+ *          access the same instance concurrently without external synchronization.
+ * @note The Reserver facade supplies one thread-local ReserverCore per thread.
  *
  * @note    Behavior is customizable through compile-time macros.
  *
@@ -37,7 +41,7 @@
 #define QENTEM_RESERVER_HPP
 
 #include "Qentem/MemoryBlock.hpp"
-#include "Qentem/LiteArray.hpp"
+#include "Qentem/MemoryUtils.hpp"
 
 #ifdef QENTEM_ENABLE_MEMORY_RECORD
 #include "Qentem/MemoryRecord.hpp"
@@ -46,25 +50,32 @@
 namespace Qentem {
 
 /**
- * @brief Thread-local memory manager for fast, reusable allocations.
+ * @brief Core manager for reusable memory reservations.
  *
- * This structure manages memory reservations within a thread-local arena.
- * Memory is allocated in fixed-size blocks, divided into regions, and tracked
- * using compact bitfields. Allocation tracking is stored externally, avoiding
- * embedded metadata and preserving clean memory boundaries while minimizing
- * overhead.
+ * ReserverCore manages a collection of MemoryBlock reservations using intrusive
+ * active and exhausted lists. Each MemoryBlock descriptor, its allocation bitmap,
+ * and its usable memory share one operating-system reservation. The bitmap is
+ * outside typed user allocations, so ordinary Reserve() regions contain no
+ * allocator headers or per-allocation metadata. The libc-style adapter methods
+ * intentionally add a size header immediately before their returned pointers.
  *
- * Regions can be reserved, released, expanded, or reused with deterministic
- * behavior and efficient memory locality. The allocator is designed to reduce
- * allocation overhead while maintaining predictable performance characteristics.
+ * The core supports aligned reservation, release, in-place shrinking and
+ * expansion, and reuse of released regions. It does not perform internal locking
+ * and is intended to be owned by one thread unless the caller provides external
+ * synchronization.
  *
- * Each thread owns its own arena, eliminating synchronization overhead and
- * avoiding contention during normal operation. Memory remains local to the
- * owning thread, improving cache utilization and reuse efficiency.
+ * The Reserver facade below provides the default thread-local ReserverCore
+ * instance. Direct ReserverCore instances have the lifetime and thread ownership
+ * chosen by their creator.
  *
- * @tparam Alignment_T Minimum alignment for allocations, in bytes. Defaults to
- *                     QENTEM_RESERVER_DEFAULT_ALIGNMENT.
- * @tparam BlockSize_T Size of each managed memory block. Defaults to
+ * @tparam Alignment_T Minimum allocation alignment and allocation-chunk size,
+ *                     in bytes. It must be a power of two, at least
+ *                     sizeof(void *), and a multiple of sizeof(void *).
+ *                     Defaults to QENTEM_RESERVER_DEFAULT_ALIGNMENT.
+ * @tparam BlockSize_T Minimum requested reservation size for a regular managed
+ *                     block, including its embedded MemoryBlock descriptor.
+ *                     The actual reservation is page-rounded and may be larger
+ *                     when a request requires a dedicated block. Defaults to
  *                     QENTEM_RESERVER_BLOCK_SIZE.
  */
 template <SizeT32 Alignment_T = QENTEM_RESERVER_DEFAULT_ALIGNMENT, SystemLong BlockSize_T = QENTEM_RESERVER_BLOCK_SIZE>
@@ -84,19 +95,46 @@ struct ReserverCore {
     /// Number of bits in SystemLong (typically 32 or 64).
     static constexpr SizeT32 BIT_WIDTH = (sizeof(SystemLong) * 8U);
 
-    ReserverCore() noexcept  = default;
-    ~ReserverCore() noexcept = default;
+    /**
+     * @brief Creates an empty allocator core.
+     *
+     * No memory blocks are reserved until the first allocation request.
+     */
+    ReserverCore() noexcept = default;
+
+    /**
+     * @brief Releases all blocks owned by this allocator core.
+     *
+     * Calls Reset(), invalidating any outstanding reservations that have not
+     * already been released.
+     */
+    ~ReserverCore() noexcept {
+        Reset();
+    }
 
     ReserverCore(ReserverCore &&)                 = delete;
     ReserverCore(const ReserverCore &)            = delete;
     ReserverCore &operator=(const ReserverCore &) = delete;
 
+    /**
+     * @brief Takes ownership of another core's block lists.
+     *
+     * Transfers the active and exhausted list heads and tails from @p src.
+     * The source is left empty. Existing destination lists are overwritten;
+     * therefore the destination must be empty before this operation.
+     *
+     * This operation supports transferring a bootstrap core into the
+     * thread-local core once thread-local storage is ready.
+     *
+     * @param src Source core whose block lists are transferred.
+     * @return Reference to this core.
+     *
+     * @pre The destination must not own any blocks.
+     */
     ReserverCore &operator=(ReserverCore &&src) noexcept {
         if (this != &src) {
-            // Allows the bootstrap ReserverCore from _start() to be transferred into the thread-local instance after
-            // TLS is ready.
-
-            blocks_ = QUtility::Move(src.blocks_);
+            // Allows the bootstrap ReserverCore from _start() to be transferred
+            // into the thread-local instance after TLS is ready.
 
             active_first_ = src.active_first_;
             active_last_  = src.active_last_;
@@ -114,9 +152,24 @@ struct ReserverCore {
         return *this;
     }
 
+    /**
+     * @brief Moves all blocks from another core into this core.
+     *
+     * Transfers each source block into the corresponding destination list,
+     * preserving the existing destination lists. The source is left empty.
+     * Unlike move assignment, this operation can merge two non-empty cores.
+     *
+     * This operation supports merging a bootstrap core into the thread-local
+     * core once thread-local storage is ready.
+     *
+     * @param src Source core whose active and exhausted blocks are transferred.
+     *
+     * @pre @p src must be a different object from this core.
+     */
     void operator+=(ReserverCore &&src) noexcept {
-        // Allows the bootstrap ReserverCore from _start() to be transferred into the thread-local instance after
-        // TLS is ready.
+        // Allows the bootstrap ReserverCore from _start() to be transferred
+        // into the thread-local instance after TLS is ready.
+
         MemoryBlockT *block = src.active_first_;
 
         while (block != nullptr) {
@@ -125,8 +178,7 @@ struct ReserverCore {
             block->GetPrev() = nullptr;
             block->GetNext() = nullptr;
 
-            addBlock(QUtility::Move(*block));
-            insertIntoList(blocks_.Last(), active_first_, active_last_);
+            insertIntoList(block, active_first_, active_last_);
 
             block = next;
         }
@@ -139,13 +191,10 @@ struct ReserverCore {
             block->GetPrev() = nullptr;
             block->GetNext() = nullptr;
 
-            addBlock(QUtility::Move(*block));
-            insertIntoList(blocks_.Last(), exhausted_first_, exhausted_last_);
+            insertIntoList(block, exhausted_first_, exhausted_last_);
 
             block = next;
         }
-
-        src.blocks_.Reset();
 
         src.active_first_ = nullptr;
         src.active_last_  = nullptr;
@@ -154,6 +203,7 @@ struct ReserverCore {
         src.exhausted_last_  = nullptr;
     }
 
+    /// The minimum alignment must be large enough and divisible by pointer alignment.
     static_assert(Alignment_T >= sizeof(void *), "Alignment_T must be at least the size of a pointer.");
     static_assert((Alignment_T & (sizeof(void *) - 1U)) == 0, "Alignment_T must be a multiple of sizeof(void *).");
 
@@ -169,6 +219,9 @@ struct ReserverCore {
      *
      * @return Total allocation size in bytes, rounded up to the allocator's
      *         default alignment.
+     *
+     * @pre Multiplying @p count by sizeof(Type_T) and adding the alignment
+     *      padding must not overflow SystemLong.
      */
     template <typename Type_T>
     QENTEM_INLINE static SystemLong RoundUpBytes(SystemLong count) noexcept {
@@ -197,11 +250,18 @@ struct ReserverCore {
      * @tparam CustomAlignment_T Desired alignment in bytes. Defaults to
      *         `alignof(Type_T)`.
      *
-     * @param count Number of `Type_T` objects to reserve space for.
+     * @param count Nonzero number of `Type_T` objects to reserve space for.
      *
      * @return Pointer to an aligned memory region capable of storing
      *         `count` objects of type `Type_T`.
      *
+     * @pre @p count must be nonzero, and multiplying it by sizeof(Type_T) and
+     *      adding alignment padding must not overflow SystemLong.
+     * @pre CustomAlignment_T must be a power of two, and the effective
+     *      alignment max(CustomAlignment_T, Alignment_T) must be at least
+     *      alignof(Type_T).
+     *
+     * @see Release
      * @see reserveRound
      */
     template <typename Type_T, SizeT32 CustomAlignment_T = alignof(Type_T)>
@@ -221,7 +281,8 @@ struct ReserverCore {
      * `Reserve()`. The allocator uses this value to reconstruct the reservation's
      * aligned byte size before releasing the region.
      *
-     * A null pointer is ignored.
+     * A null pointer is ignored. The pointed-to objects are not destroyed;
+     * object lifetime management remains the caller's responsibility.
      *
      * @tparam Type_T Type originally used when reserving the memory region.
      * @param ptr Pointer to the memory region to release.
@@ -256,14 +317,18 @@ struct ReserverCore {
      *
      * @tparam Type_T Type originally used when reserving the memory region.
      * @param ptr Pointer to the reserved memory region.
-     * @param from_count Original number of `Type_T` objects reserved.
-     * @param to_count New number of `Type_T` objects to retain.
+     * @param from_count Original nonzero number of `Type_T` objects reserved.
+     * @param to_count New number of `Type_T` objects to retain; zero releases
+     *                 the complete reservation.
      *
-     * @return `true` if the reservation was successfully shrunk;
-     *         otherwise `false`.
+     * @return `true` if the reservation was successfully shrunk; `false` if
+     *         @p ptr is null, the aligned target size is not smaller, or the
+     *         pointer is not owned by this core.
      *
      * @note Both counts are internally converted to aligned byte sizes before
-     *       the shrink operation is performed.
+     *       the shrink operation is performed. If @p to_count is zero, the
+     *       original region is completely released and @p ptr must no longer
+     *       be used.
      *
      * @see shrink
      * @see RoundUpBytes
@@ -300,8 +365,9 @@ struct ReserverCore {
      * @param from_count Current number of `Type_T` objects reserved.
      * @param to_count Desired number of `Type_T` objects.
      *
-     * @return `true` if the reservation already satisfies the requested size
-     *         or was successfully expanded in-place; otherwise `false`.
+     * @return `true` if the pointer is non-null and the aligned target size is
+     *         no larger than the current size or was successfully expanded;
+     *         otherwise `false`.
      *
      * @see tryExpand
      * @see RoundUpBytes
@@ -322,8 +388,10 @@ struct ReserverCore {
      * @brief Resets the allocator to its initial state.
      *
      * Releases all managed memory blocks and clears both the active and
-     * exhausted block lists. After this operation, the allocator contains
-     * no managed blocks and behaves as if it were newly initialized.
+     * exhausted block lists. Each block's next pointer is saved before its
+     * reservation is released because the descriptor itself resides inside
+     * that reservation. After this operation, the allocator contains no
+     * managed blocks and behaves as if it were newly initialized.
      *
      * If memory tracking is enabled, the released memory is reported through
      * the configured MemoryRecord hooks.
@@ -332,7 +400,21 @@ struct ReserverCore {
      */
     QENTEM_INLINE void Reset() noexcept {
         // Drop all managed memory blocks and reset both linked lists.
-        blocks_.Reset();
+        MemoryBlockT *block = active_first_;
+
+        while (block != nullptr) {
+            MemoryBlockT *next = block->GetNext();
+            block->Release();
+            block = next;
+        }
+
+        block = exhausted_first_;
+
+        while (block != nullptr) {
+            MemoryBlockT *next = block->GetNext();
+            block->Release();
+            block = next;
+        }
 
         active_first_ = nullptr;
         active_last_  = nullptr;
@@ -342,21 +424,29 @@ struct ReserverCore {
     }
 
     /**
-     * @brief Determines whether the allocator contains no active reservations.
+     * @brief Determines whether all managed blocks are available for reuse.
      *
-     * The reserver is considered empty when no exhausted blocks remain and all
-     * managed blocks contain no reserved regions.
+     * The core is considered empty when the exhausted list is empty and every
+     * active block reports its full usable allocation size as available. A
+     * dedicated whole-block allocation remains in the exhausted list and makes
+     * this function return false until that block is reclaimed.
      *
      * @return `true` if all managed memory is currently free;
      *         otherwise `false`.
      */
     QENTEM_INLINE bool IsEmpty() const noexcept {
-        // Scan all active blocks. Any reserved region means the allocator is not empty.
         if (exhausted_first_ == nullptr) {
-            for (const MemoryBlockT &block : blocks_) {
-                if (!(block.IsEmpty())) {
+            MemoryBlockT *block = active_first_;
+
+            // Scan all active blocks. Any reserved region means the allocator is not empty.
+            while (block != nullptr) {
+                MemoryBlockT *next = block->GetNext();
+
+                if (!(block->IsEmpty())) {
                     return false;
                 }
+
+                block = next;
             }
 
             return true;
@@ -378,7 +468,25 @@ struct ReserverCore {
      * @return Total number of managed memory blocks.
      */
     QENTEM_INLINE SizeT TotalBlocks() const noexcept {
-        return (blocks_.Size());
+        MemoryBlockT *block = active_first_;
+
+        SizeT count = 0;
+
+        while (block != nullptr) {
+            MemoryBlockT *next = block->GetNext();
+            ++count;
+            block = next;
+        }
+
+        block = exhausted_first_;
+
+        while (block != nullptr) {
+            MemoryBlockT *next = block->GetNext();
+            ++count;
+            block = next;
+        }
+
+        return count;
     }
 
     /**
@@ -410,18 +518,6 @@ struct ReserverCore {
     }
 
     /**
-     * @brief Returns the managed memory block storage.
-     *
-     * Provides read-only access to the single container holding both active and
-     * exhausted memory blocks.
-     *
-     * @return Pointer to the managed memory block container.
-     */
-    QENTEM_INLINE const LiteArray<MemoryBlockT> *GetBlocks() const noexcept {
-        return &blocks_;
-    }
-
-    /**
      * @brief Allocates a libc-style memory block (malloc).
      *
      * Reserves a memory region large enough to store both the requested
@@ -431,9 +527,10 @@ struct ReserverCore {
      *
      * The returned memory is uninitialized.
      *
-     * @param size Number of bytes to allocate.
+     * @param size Number of user-visible bytes to allocate. Adding the internal
+     *             size header and rounding the result must not overflow SystemLong.
      *
-     * @return Pointer to the allocated memory region, or nullptr on failure.
+     * @return Pointer to the allocated memory region.
      *
      * @note An internal size header of type `SystemLong` is stored directly
      *       before the returned pointer.
@@ -463,10 +560,10 @@ struct ReserverCore {
      * later used by `LibcResize()` and `LibcRelease()`.
      *
      * @param count Number of elements to allocate.
-     * @param item_size Size of each element in bytes.
+     * @param item_size Size of each element in bytes. The product and header
+     *                  addition must not overflow SystemLong.
      *
-     * @return Pointer to the allocated and zero-initialized memory region,
-     *         or nullptr on failure.
+     * @return Pointer to the allocated and zero-initialized memory region.
      *
      * @note An internal size header of type `SystemLong` is stored directly
      *       before the returned pointer.
@@ -530,16 +627,17 @@ struct ReserverCore {
      * The original allocation size is obtained from the internal size header
      * stored immediately before the user-visible memory region.
      *
-     * If `ptr` is nullptr, this function behaves like `LibcReserve()`.
-     * If `new_size` is zero, the allocation is released and nullptr is
-     * returned.
+     * If `ptr` is nullptr, this function behaves like `LibcReserve()`. If
+     * `size` is zero for a non-null pointer, the allocation is released and
+     * nullptr is returned.
      *
      * @param ptr Pointer previously returned by `LibcReserve()` or
      *            `LibcReserveClear()`.
-     * @param new_size Desired size in bytes.
+     * @param size Desired user-visible size in bytes. Header addition and
+     *             alignment rounding must not overflow SystemLong.
      *
-     * @return Pointer to the resized memory region, or nullptr when
-     *         `new_size` is zero or allocation fails.
+     * @return Pointer to the resized memory region. For a non-null @p ptr and
+     *         zero @p size, nullptr is returned after releasing the allocation.
      *
      * @see LibcReserve
      * @see LibcReserveClear
@@ -597,18 +695,24 @@ struct ReserverCore {
      * Blocks that become fully consumed are moved to the exhausted block
      * list and excluded from the primary allocation path.
      *
-     * Large allocations that consume an entire block are placed directly
-     * into the exhausted block list since they cannot satisfy additional
-     * allocation requests.
+     * Large allocations that consume the block's backing area are placed
+     * directly into the exhausted block list. Such a dedicated allocation is
+     * returned from MemoryBlock::Table(), before Data(), because the block's
+     * bitmap is not needed while the block is dedicated to that allocation.
      *
-     * @tparam CustomAlignment_T Required alignment in bytes.
-     * @param size Allocation size in bytes. The value must already be
+     * @tparam CustomAlignment_T Required power-of-two alignment in bytes. The
+     *                           value must not be less than Alignment_T.
+     * @param size Nonzero allocation size in bytes. The value must already be
      *             rounded to the allocator's alignment boundary.
      *
-     * @return Pointer to the reserved memory region.
+     * @return Pointer to the reserved memory region. Dedicated whole-block
+     *         allocations may begin at MemoryBlock::Table().
      *
      * @note Callers are responsible for rounding sizes before invoking
      *       this function. Use `RoundUpBytes<T>()` when appropriate.
+     *
+     * @pre @p size must be nonzero and divisible by Alignment_T.
+     * @pre CustomAlignment_T must be a power of two and at least Alignment_T.
      */
     template <SizeT32 CustomAlignment_T = Alignment_T>
     void *reserve(SystemLong size) noexcept {
@@ -636,7 +740,7 @@ struct ReserverCore {
                     } else if (block != active_first_) {
                         // Prefer the most recently successful active block to improve allocation locality.
                         dropFromList(block, active_first_, active_last_);
-                        insertIntoListTop(block, active_first_, active_last_);
+                        insertIntoListTop(block, active_first_);
                     }
 
                     return ptr;
@@ -648,21 +752,22 @@ struct ReserverCore {
 
         ///////////////////////////////////////////////////////////
         // Phase 2: No existing block could satisfy the request.
-
-#ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
-        const SystemLong adjusted_size = size;
-#else
-        const SystemLong adjusted_size = (size + (CustomAlignment_T << 1U)); // Ensure correct alignment.
-#endif
+        const SystemLong adjusted_size =
+            (size + sizeof(MemoryBlockT) + ((CustomAlignment_T == Alignment_T) ? 0 : CustomAlignment_T));
 
         // Allocate a new block large enough for the request.
-        addBlock(MemoryBlockT{(adjusted_size <= BlockSize_T) ? BlockSize_T : adjusted_size});
-        MemoryBlockT *new_block = blocks_.Last();
+        MemoryBlockT *new_block = MemoryBlockT::New((adjusted_size <= BlockSize_T) ? BlockSize_T : adjusted_size);
+
+#if defined(QENTEM_DEBUG) && !defined(_WIN32)
+        if (new_block == nullptr) {
+            __builtin_trap();
+        }
+#endif
 
         new_block->DecreaseAvailable(size);
 
         // The new block has remaining capacity after this allocation.
-        if (size < new_block->UsableSize()) {
+        if (adjusted_size < new_block->UsableSize()) {
             // Initialize region tracking for the newly inserted block.
             new_block->ClearTable();
 
@@ -672,7 +777,7 @@ struct ReserverCore {
                 insertIntoList(new_block, active_first_, active_last_);
             } else {
                 // Keep the largest active block at the front to improve search efficiency.
-                insertIntoListTop(new_block, active_first_, active_last_);
+                insertIntoListTop(new_block, active_first_);
             }
 
             return ptr;
@@ -682,7 +787,7 @@ struct ReserverCore {
         // in the exhausted list and return its base address.
         insertIntoList(new_block, exhausted_first_, exhausted_last_);
 
-        return new_block->Base();
+        return new_block->Table();
     }
 
     /**
@@ -692,10 +797,14 @@ struct ReserverCore {
      * alignment (`Alignment_T`) to ensure the returned region satisfies
      * the allocator's alignment requirements.
      *
-     * @tparam CustomAlignment_T Requested alignment in bytes.
-     * @param size Allocation size in bytes.
+     * @tparam CustomAlignment_T Requested power-of-two alignment in bytes.
+     * @param size Nonzero allocation size in bytes, already rounded to
+     *             Alignment_T.
      *
      * @return Pointer to the reserved memory region.
+     *
+     * @pre CustomAlignment_T must be a nonzero power of two.
+     * @pre @p size must be nonzero and divisible by Alignment_T.
      */
     template <SizeT32 CustomAlignment_T>
     QENTEM_NOINLINE void *reserveNoRound(SystemLong size) noexcept {
@@ -718,9 +827,13 @@ struct ReserverCore {
      *
      * @tparam Type_T Type being allocated.
      * @tparam CustomAlignment_T Requested alignment in bytes.
-     * @param count Number of objects to allocate.
+     * @param count Nonzero number of objects to allocate.
      *
      * @return Pointer to the reserved memory region.
+     *
+     * @pre @p count must be nonzero.
+     * @pre Multiplying @p count by sizeof(Type_T) and adding alignment padding
+     *      must not overflow SystemLong.
      */
     template <typename Type_T, SizeT32 CustomAlignment_T>
     QENTEM_NOINLINE void *reserveRound(SystemLong count) noexcept {
@@ -740,21 +853,25 @@ struct ReserverCore {
      * - Fully empty blocks may be released when other active blocks remain.
      *
      * Exhausted blocks:
-     * - Released regions within the usable area restore available space and
-     *   return the block to the active block list.
-     * - Dedicated oversized blocks may be released entirely.
-     * - A standard-sized exhausted block may be reset and reused when no
-     *   active blocks remain.
+     * - A normal region within the usable interval beginning at Data() may
+     *   restore usable space and move the block back to the active list.
+     * - A dedicated whole-block allocation begins at Table(), before Data();
+     *   its bitmap is not used while it remains exhausted.
+     * - Dedicated or surplus blocks may be released entirely. When it is the
+     *   last block, a standard block can instead be cleared and reused.
      *
      * @param ptr Pointer to the memory region being released.
      * @param size Size of the region in bytes.
      *
-     * @return `true` if the region was successfully released;
-     *         otherwise `false`.
+     * @return `true` if the region was successfully released; `false` if no
+     *         managed block owns the pointer (on builds that return rather than
+     *         trap for an unknown pointer).
      *
-     * @warning The pointer must originate from this allocator and must not
-     *          have been released previously. Violating these requirements
-     *          results in undefined behavior.
+     * @warning The pointer must be the start of a live reservation returned by
+     *          this core, and @p size must match its aligned reserved size.
+     *          Releasing an unknown pointer or releasing the same region twice
+     *          is invalid. Debug builds trap on unknown ownership and bitmap
+     *          double-release conditions on supported platforms.
      */
     bool release(void *ptr, SystemLong size) noexcept {
         // Phase 1: Search active blocks.
@@ -763,7 +880,7 @@ struct ReserverCore {
 
         while (block != nullptr) {
             // Regular allocation from the block's usable region.
-            if ((ptr >= block->Base()) && (ptr < block->End())) {
+            if ((ptr >= block->Table()) && (ptr < block->End())) {
 #ifdef QENTEM_ENABLE_MEMORY_RECORD
                 MemoryRecord::Released(size);
 #endif
@@ -771,8 +888,12 @@ struct ReserverCore {
                 block->ReleaseRegion(ptr, (size >> block->DefaultAlignmentBit()));
 
                 // Release fully empty blocks while preserving at least one active block.
-                if (block->IsEmpty() && (active_first_ != active_last_)) {
-                    releaseActiveBlock(block);
+                if (block->IsEmpty()) {
+                    block->GetRefNextIndex() = 0;
+
+                    if (active_first_ != active_last_) {
+                        releaseActiveBlock(block);
+                    }
                 }
 
                 return true;
@@ -786,17 +907,18 @@ struct ReserverCore {
         block = exhausted_first_;
 
         while (block != nullptr) {
-            // Whole-block allocation returned from Base().
-            if ((ptr >= block->Base()) && (ptr < block->End())) {
+            // Whole-block allocation returned from Table().
+            if ((ptr >= block->Table()) && (ptr < block->End())) {
 #ifdef QENTEM_ENABLE_MEMORY_RECORD
                 MemoryRecord::Released(size);
 #endif
-                if (ptr >= block->Data()) {
+                if ((ptr >= block->Data()) && (size < block->UsableSize())) {
                     // Restore available space and return the block to the active list.
                     block->IncreaseAvailable(size);
                     block->ReleaseRegion(ptr, (size >> block->DefaultAlignmentBit()));
                     moveToActiveBlock(block);
-                } else if ((block->Capacity() != BlockSize_T) || (active_first_ != nullptr)) {
+                    //  else if ((block->Capacity() != BlockSize_T) || (active_first_ != nullptr)) {
+                } else if (active_first_ != nullptr) {
                     // Release oversized blocks or extra standard blocks.
                     releaseExhaustedBlock(block);
                 } else {
@@ -841,8 +963,14 @@ struct ReserverCore {
      * @param from_size Current allocation size in bytes.
      * @param to_size Desired allocation size in bytes.
      *
-     * @return `true` if the allocation was successfully shrunk;
-     *         otherwise `false`.
+     * @return `true` if the allocation was successfully shrunk; `false` if
+     *         the pointer is not owned by this core or the region cannot be
+     *         identified.
+     *
+     * @pre @p ptr must be non-null and identify a live allocation owned by this
+     *      core.
+     * @pre @p from_size must be greater than @p to_size, and both sizes must be
+     *      multiples of Alignment_T.
      */
     bool shrink(void *ptr, SystemLong from_size, SystemLong to_size) noexcept {
         char            *ptr_tail = (static_cast<char *>(ptr) + to_size);
@@ -874,7 +1002,7 @@ struct ReserverCore {
 
         while (block != nullptr) {
             // Allocation belongs to this exhausted block->
-            if ((ptr >= block->Base()) && (ptr < block->End())) {
+            if ((ptr >= block->Table()) && (ptr < block->End())) {
 #ifdef QENTEM_ENABLE_MEMORY_RECORD
                 MemoryRecord::Shrink(diff);
 #endif
@@ -898,12 +1026,8 @@ struct ReserverCore {
             block = block->GetNext();
         }
 
-#if defined(QENTEM_DEBUG) && !defined(_WIN32)
-        __builtin_trap(); // Pointer released from a different thread than the allocating thread.
-#else
         // Unknown origin - pointer does not belong to any known region.
         return false;
-#endif
     }
 
     /**
@@ -917,15 +1041,21 @@ struct ReserverCore {
      * If sufficient contiguous space exists, the additional region is
      * reserved and the block's available space is updated accordingly.
      *
-     * If expansion is not possible, the allocation remains unchanged.
+     * If expansion is not possible, the allocation remains unchanged. Only
+     * ordinary allocations in active blocks can be expanded; dedicated
+     * whole-block allocations are not expanded by this helper.
      *
      * @param ptr Pointer to the beginning of an existing allocation.
      * @param from_size Current allocation size in bytes.
      * @param to_size Desired allocation size in bytes.
      *
      * @return `to_size` if the allocation was successfully expanded,
-     *         `from_size` if expansion was not possible, or
-     *         `0` if the pointer does not belong to any active block.
+     *         `from_size` if expansion was not possible, or `0` if the pointer
+     *         does not belong to an active block.
+     *
+     * @pre @p ptr must identify a live allocation in an active block.
+     * @pre @p to_size must be greater than @p from_size, and both sizes must be
+     *      multiples of Alignment_T.
      */
     SystemLong tryExpand(void *ptr, SystemLong from_size, SystemLong to_size) noexcept {
         const SystemLong diff = (to_size - from_size);
@@ -958,13 +1088,23 @@ struct ReserverCore {
     /**
      * @brief Finds and reserves the first suitable free region.
      *
-     * Implements the allocator's internal first-fit reservation strategy.
+     * Implements the allocator's bitmap search strategy, beginning at the
+     * block's saved search hint. It finds a contiguous free run, applies any
+     * additional alignment required by CustomAlignment_T, and marks the chosen
+     * chunks as reserved. The requested chunk count is expressed in the block's
+     * Alignment_T-sized allocation units.
      *
-     * @param block Memory block to search.
+     * @tparam CustomAlignment_T Requested alignment in bytes. The effective
+     *                           alignment is max(CustomAlignment_T, Alignment_T);
+     *                           the requested value must be a power of two.
+     * @param block Memory block to search; its bitmap must have been initialized.
      * @param chunks Number of allocation units requested.
      *
      * @return Pointer to the reserved region, or nullptr if no suitable
-     *         region exists.
+     *         contiguous run exists in the searched bitmap range.
+     *
+     * @pre @p block must be non-null and have an initialized bitmap.
+     * @pre @p chunks must be nonzero.
      */
     template <SizeT32 CustomAlignment_T>
     void *reserveFirstFit(MemoryBlockT *block, const SystemLong chunks) noexcept {
@@ -972,7 +1112,7 @@ struct ReserverCore {
         constexpr SystemLong alignment_mask_inv = ~alignment_mask;
         constexpr SizeT32    bit_width_mask_m1  = (BIT_WIDTH - 1U);
 
-        const SystemLong *table       = static_cast<const SystemLong *>(block->Base());
+        const SystemLong *table       = static_cast<const SystemLong *>(block->Table());
         const SystemLong  table_size  = block->TableSize();
         SystemLong        table_index = block->GetRefNextIndex();
         SystemLong        start_index = block->GetRefNextIndex();
@@ -1115,11 +1255,16 @@ struct ReserverCore {
      *
      * @return `true` if the requested region was reserved;
      *         otherwise `false`.
+     *
+     * @pre @p block must be non-null and have an initialized bitmap.
+     * @pre @p ptr must be aligned to Alignment_T and lie within the block's
+     *      usable allocation interval.
+     * @pre @p chunks must be nonzero and fit entirely in the bitmap's usable range.
      */
     bool reserveAt(MemoryBlockT *block, void *ptr, SystemLong chunks) noexcept {
         constexpr SizeT32 bit_width_m1 = (BIT_WIDTH - 1U);
 
-        const SystemLong *table = static_cast<const SystemLong *>(block->Base());
+        const SystemLong *table = static_cast<const SystemLong *>(block->Table());
         SystemLong        table_index;
         SystemLong        shifted;
 
@@ -1177,7 +1322,7 @@ struct ReserverCore {
                 return true;
             }
 
-            return false;
+            break;
         }
 
         return false;
@@ -1189,11 +1334,13 @@ struct ReserverCore {
      * Removes the specified block from the exhausted block list and transfers
      * it to the active block list.
      *
-     * The block is inserted at the front when its usable capacity is greater
-     * than the current leading active block; otherwise it is appended to the
-     * end of the active list.
+     * The active list keeps its largest usable block at the front. The block
+     * is inserted at the front when its usable capacity is at least as large as
+     * the current first block; otherwise it is appended to the tail.
      *
      * @param block Pointer to the exhausted block to move.
+     *
+     * @pre @p block must belong to the exhausted list.
      */
     void moveToActiveBlock(MemoryBlockT *block) noexcept {
         dropFromList(block, exhausted_first_, exhausted_last_);
@@ -1202,7 +1349,7 @@ struct ReserverCore {
             insertIntoList(block, active_first_, active_last_);
         } else {
             // Keep the largest active block at the front to improve search efficiency.
-            insertIntoListTop(block, active_first_, active_last_);
+            insertIntoListTop(block, active_first_);
         }
     }
 
@@ -1213,6 +1360,8 @@ struct ReserverCore {
      * it to the end of the exhausted block list.
      *
      * @param block Pointer to the active block to move.
+     *
+     * @pre @p block must belong to the active list.
      */
     void moveToExhaustedBlock(MemoryBlockT *block) noexcept {
         dropFromList(block, active_first_, active_last_);
@@ -1222,138 +1371,60 @@ struct ReserverCore {
     /**
      * @brief Releases an active memory block from the allocator.
      *
-     * Removes the specified block from the active block list. The block's
-     * physical storage slot is swapped with the last element of `blocks_`
-     * before removal when necessary, allowing constant-time removal.
-     *
-     * The underlying memory owned by the block is released when the
-     * block object is destroyed during removal.
+     * Unlinks the specified block from the active intrusive list and releases
+     * the operating-system reservation that contains both its descriptor and
+     * backing memory.
      *
      * @param block Pointer to the active block to release.
+     *
+     * @pre @p block must belong to the active list and must have no live
+     *      allocations.
      */
     void releaseActiveBlock(MemoryBlockT *block) noexcept {
-        // 1. Remove target from its logical list.
-        // 2. Swap target slot with the physical last slot.
-        // 3. Repair the links for the object that was moved.
-        // 4. Drop the physical last slot.
-
-        MemoryBlockT *last_block = blocks_.Last();
-
         dropFromList(block, active_first_, active_last_);
-
-        // Move the target block to the end for O(1) removal.
-        if (block != last_block) {
-            QUtility::Swap(*block, *last_block);
-            adjustLinks(block, last_block);
-        }
-
-        blocks_.Drop(SizeT{1});
+        block->Release();
     }
 
     /**
      * @brief Releases an exhausted memory block from the allocator.
      *
-     * Removes the specified block from the exhausted block list. The block's
-     * physical storage slot is swapped with the last element of `blocks_`
-     * before removal when necessary, allowing constant-time removal.
-     *
-     * The underlying memory owned by the block is released when the
-     * block object is destroyed during removal.
+     * Unlinks the specified block from the exhausted intrusive list and
+     * releases the operating-system reservation that contains both its
+     * descriptor and backing memory.
      *
      * @param block Pointer to the exhausted block to release.
+     *
+     * @pre @p block must belong to the exhausted list.
      */
     void releaseExhaustedBlock(MemoryBlockT *block) noexcept {
-        MemoryBlockT *last_block = blocks_.Last();
-
         dropFromList(block, exhausted_first_, exhausted_last_);
-
-        // Move the target block to the end for O(1) removal.
-        if (block != last_block) {
-            QUtility::Swap(*block, *last_block);
-            adjustLinks(block, last_block);
-        }
-
-        blocks_.Drop(SizeT{1});
+        block->Release();
     }
 
     /**
-     * @brief Adds a memory block to the managed block storage.
+     * @brief Inserts a block at the beginning of a non-empty linked list.
      *
-     * Adds the specified block to the allocator's single block container.
-     * When the container is full, its storage is expanded and all existing
-     * active and exhausted blocks are moved into the new storage.
-     *
-     * Because the active and exhausted block lists store direct pointers to
-     * their `MemoryBlockT` elements, expanding `blocks_` invalidates those
-     * pointers. The lists are therefore rebuilt while the blocks are moved,
-     * preserving their logical order and updating all pointers to reference
-     * the new storage.
-     *
-     * The next block pointer is saved before each move so traversal of the
-     * original list remains valid while its elements are relocated.
-     *
-     * @param block Memory block to add to the managed block storage.
-     */
-    void addBlock(MemoryBlockT &&block) noexcept {
-        if (blocks_.Size() == blocks_.Capacity()) {
-            LiteArray<MemoryBlockT> new_blocks{blocks_.Capacity() << 1U};
-
-            MemoryBlockT *old_block = active_first_;
-
-            active_first_ = nullptr;
-            active_last_  = nullptr;
-
-            while (old_block != nullptr) {
-                MemoryBlockT *next = old_block->GetNext();
-
-                new_blocks += QUtility::Move(*old_block);
-                insertIntoList(new_blocks.Last(), active_first_, active_last_);
-
-                old_block = next;
-            }
-
-            old_block = exhausted_first_;
-
-            exhausted_first_ = nullptr;
-            exhausted_last_  = nullptr;
-
-            while (old_block != nullptr) {
-                MemoryBlockT *next = old_block->GetNext();
-
-                new_blocks += QUtility::Move(*old_block);
-                insertIntoList(new_blocks.Last(), exhausted_first_, exhausted_last_);
-
-                old_block = next;
-            }
-
-            blocks_ = QUtility::Move(new_blocks);
-        }
-
-        blocks_ += QUtility::Move(block);
-    }
-
-    /**
-     * @brief Inserts a block at the beginning of a linked list.
-     *
-     * The block becomes the first element of the list and is linked to the
-     * previous first element. If the list is empty, the block also becomes
-     * the last element.
+     * The block becomes the first element of a non-empty list and is linked to
+     * the previous first element. The caller handles the empty-list case before
+     * calling this helper.
      *
      * @param block Block to insert.
-     * @param first Reference to the first block in the list.
-     * @param last Reference to the last block in the list.
+     * @param first Reference to the current first block in the list.
+     *
+     * @pre @p block must be detached from any list.
+     * @pre @p first must not be nullptr.
      */
-    static void insertIntoListTop(MemoryBlockT *block, MemoryBlockT *&first, MemoryBlockT *&last) noexcept {
+    static void insertIntoListTop(MemoryBlockT *block, MemoryBlockT *&first) noexcept {
         block->GetPrev() = nullptr;
         block->GetNext() = first;
 
-        if (first != nullptr) {
-            first->GetPrev() = block;
-        } else {
-            last = block;
+#if defined(QENTEM_DEBUG) && !defined(_WIN32)
+        if (first == nullptr) {
+            __builtin_trap();
         }
-
-        first = block;
+#endif
+        first->GetPrev() = block;
+        first            = block;
     }
 
     /**
@@ -1365,6 +1436,10 @@ struct ReserverCore {
      * @param block Block to insert.
      * @param first Reference to the first block in the list.
      * @param last Reference to the last block in the list.
+     *
+     * @pre @p block must be detached from any list.
+     * @pre @p first and @p last must either both be nullptr or both refer to
+     *      the corresponding ends of a valid list.
      */
     static void insertIntoList(MemoryBlockT *block, MemoryBlockT *&first, MemoryBlockT *&last) noexcept {
         if (first == nullptr) {
@@ -1390,6 +1465,8 @@ struct ReserverCore {
      * @param block Block to remove.
      * @param first Reference to the first block in the list.
      * @param last Reference to the last block in the list.
+     *
+     * @pre @p block must belong to the specified list.
      */
     static void dropFromList(MemoryBlockT *block, MemoryBlockT *&first, MemoryBlockT *&last) noexcept {
         MemoryBlockT *&prev = block->GetPrev();
@@ -1411,106 +1488,181 @@ struct ReserverCore {
         next = nullptr;
     }
 
-    /**
-     * @brief Repairs linked-list references after a block changes storage position.
-     *
-     * Reconnects the neighboring blocks and updates the appropriate list
-     * boundary when `old_pos` has been replaced by `new_pos` in `blocks_`.
-     * This is used after swapping a block with the last physical element
-     * before removing that element from the container.
-     *
-     * @param new_pos New storage position of the moved block.
-     * @param old_pos Previous storage position referenced by the list.
-     */
-    void adjustLinks(MemoryBlockT *new_pos, MemoryBlockT *old_pos) noexcept {
-        MemoryBlockT *prev = new_pos->GetPrev();
-        MemoryBlockT *next = new_pos->GetNext();
-
-        if (prev != nullptr) {
-            prev->GetNext() = new_pos;
-        } else if (active_first_ == old_pos) {
-            active_first_ = new_pos;
-        } else {
-            exhausted_first_ = new_pos;
-        }
-
-        if (next != nullptr) {
-            next->GetPrev() = new_pos;
-        } else if (active_last_ == old_pos) {
-            active_last_ = new_pos;
-        } else {
-            exhausted_last_ = new_pos;
-        }
-    }
-
+    /// First block with available chunks for normal allocation searches.
     MemoryBlockT *active_first_{nullptr};
+    /// Last block in the active intrusive list.
     MemoryBlockT *active_last_{nullptr};
 
+    /// First block that cannot currently satisfy normal allocation searches.
     MemoryBlockT *exhausted_first_{nullptr};
+    /// Last block in the exhausted intrusive list.
     MemoryBlockT *exhausted_last_{nullptr};
-
-    LiteArray<MemoryBlockT> blocks_{};
 };
 
+/**
+ * @brief Thread-local static facade for the default ReserverCore.
+ *
+ * Every calling thread uses its own inline thread-local ReserverCore instance.
+ * The facade forwards allocation, release, resize, reset, and diagnostic
+ * operations to that instance. It adds no independent block container or
+ * ownership layer; each MemoryBlock owns its descriptor and backing reservation.
+ *
+ * Calls made by one thread do not contend with another thread's Reserver
+ * instance. Pointers should normally be released through the same thread's
+ * instance that reserved them.
+ *
+ * @note The facade does not provide cross-thread ownership transfer. Use a
+ *       directly managed ReserverCore when explicit arena ownership is needed.
+ */
 struct Reserver {
+    /**
+     * @brief Returns the aligned byte size for a count of Type_T objects.
+     * @tparam Type_T Type whose size is multiplied by @p count.
+     * @param count Number of objects.
+     * @return Byte size rounded up to the default Reserver alignment.
+     * @see ReserverCore::RoundUpBytes
+     */
     template <typename Type_T>
     QENTEM_INLINE static SystemLong RoundUpBytes(SystemLong count) noexcept {
         return reserver_.RoundUpBytes<Type_T>(count);
     }
 
+    /**
+     * @brief Reserves aligned storage for a number of Type_T objects.
+     * @tparam Type_T Object type.
+     * @tparam CustomAlignment_T Requested power-of-two alignment.
+     * @param count Number of objects to reserve.
+     * @return Pointer to the reserved storage.
+     * @see ReserverCore::Reserve
+     */
     template <typename Type_T, SizeT32 CustomAlignment_T = alignof(Type_T)>
     QENTEM_INLINE static Type_T *Reserve(SystemLong count) noexcept {
         return reserver_.Reserve<Type_T, CustomAlignment_T>(count);
     }
 
+    /**
+     * @brief Releases storage previously obtained through Reserve().
+     * @tparam Type_T Original object type.
+     * @param ptr Pointer returned by Reserve().
+     * @param count Original object count supplied to Reserve().
+     * @see ReserverCore::Release
+     */
     template <typename Type_T>
     QENTEM_INLINE static void Release(Type_T *ptr, SystemLong count) noexcept {
         reserver_.Release<Type_T>(ptr, count);
     }
 
+    /**
+     * @brief Releases the unused tail of a typed reservation.
+     * @tparam Type_T Original object type.
+     * @param ptr Pointer to the reservation.
+     * @param from_count Original object count.
+     * @param to_count Smaller object count to retain.
+     * @return true if the reservation was shrunk; otherwise false.
+     * @see ReserverCore::Shrink
+     */
     template <typename Type_T>
     QENTEM_INLINE static bool Shrink(Type_T *ptr, SystemLong from_count, SystemLong to_count) noexcept {
         return reserver_.Shrink<Type_T>(ptr, from_count, to_count);
     }
 
+    /**
+     * @brief Attempts to grow a typed reservation without moving it.
+     * @tparam Type_T Original object type.
+     * @param ptr Pointer to the reservation.
+     * @param from_count Current object count.
+     * @param to_count Desired object count.
+     * @return true if the reservation already fits or was expanded; otherwise false.
+     * @see ReserverCore::TryExpand
+     */
     template <typename Type_T>
     QENTEM_INLINE static bool TryExpand(Type_T *ptr, SystemLong from_count, SystemLong to_count) noexcept {
         return reserver_.TryExpand<Type_T>(ptr, from_count, to_count);
     }
 
+    /**
+     * @brief Releases all blocks owned by the calling thread's Reserver instance.
+     * @note All outstanding reservations from this instance become invalid.
+     * @see ReserverCore::Reset
+     */
     QENTEM_INLINE static void Reset() noexcept {
         reserver_.Reset();
     }
 
+    /**
+     * @brief Checks whether the calling thread's allocator has no outstanding reservations.
+     * @return true when all managed blocks are available for reuse.
+     * @see ReserverCore::IsEmpty
+     */
     QENTEM_INLINE static bool IsEmpty() noexcept {
         return reserver_.IsEmpty();
     }
 
+    /**
+     * @brief Returns the number of blocks owned by the calling thread.
+     * @return Count of active and exhausted MemoryBlock instances.
+     * @see ReserverCore::TotalBlocks
+     */
     QENTEM_INLINE static SizeT TotalBlocks() noexcept {
         return reserver_.TotalBlocks();
     }
 
+    /**
+     * @brief Returns the calling thread's underlying ReserverCore instance.
+     * @return Pointer to the thread-local allocator core.
+     * @note The pointer is thread-specific and must not be used concurrently
+     *       from another thread.
+     */
     QENTEM_INLINE static ReserverCore<> *GetInstance() noexcept {
         return &reserver_;
     }
 
+    /**
+     * @brief Allocates uninitialized storage using a malloc-compatible interface.
+     * @param size Number of user-visible bytes requested.
+     * @return Pointer to the user-visible storage.
+     * @see ReserverCore::LibcReserve
+     */
     QENTEM_INLINE static void *LibcReserve(SystemLong size) noexcept {
         return reserver_.LibcReserve(size);
     }
 
+    /**
+     * @brief Allocates zero-initialized storage using a calloc-compatible interface.
+     * @param count Number of elements.
+     * @param item_size Size of each element in bytes.
+     * @return Pointer to the user-visible zero-initialized storage.
+     * @see ReserverCore::LibcReserveClear
+     */
     QENTEM_INLINE static void *LibcReserveClear(SystemLong count, SystemLong item_size) noexcept {
         return reserver_.LibcReserveClear(count, item_size);
     }
 
+    /**
+     * @brief Releases storage obtained through LibcReserve() or LibcReserveClear().
+     * @param ptr User-visible pointer returned by a libc-style allocation.
+     * @see ReserverCore::LibcRelease
+     */
     QENTEM_INLINE static void LibcRelease(void *ptr) noexcept {
         reserver_.LibcRelease(ptr);
     }
 
+    /**
+     * @brief Resizes storage using a realloc-compatible interface.
+     * @param ptr Existing user-visible pointer, or nullptr to allocate.
+     * @param size New user-visible size in bytes. A non-null @p ptr is released
+     *             and nullptr is returned when @p size is zero; a null @p ptr
+     *             follows the allocation path.
+     * @return Pointer to the resized storage, or nullptr when a non-null pointer
+     *         is released by a zero-size request.
+     * @see ReserverCore::LibcResize
+     */
     QENTEM_INLINE static void *LibcResize(void *ptr, SystemLong size) noexcept {
         return reserver_.LibcResize(ptr, size);
     }
 
   private:
+    /// Independent default allocator core for the current thread.
     inline static thread_local ReserverCore<> reserver_{};
 };
 

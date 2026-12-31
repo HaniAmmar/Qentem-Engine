@@ -72,7 +72,7 @@ inline static bool TestMemoryBlockVerifyTable(LiteArray<SystemLong> &table1, Sys
     return pass;
 }
 
-inline static bool TestMemoryBlockVerifyAlignment(void *ptr, SystemLong alignment) {
+inline static bool TestMemoryBlockVerifyAlignment(const void *ptr, SystemLong alignment) {
     const SystemLong mb_alignment_m1 = (alignment - SystemLong{1});
     const SystemLong mb_alignment_n  = ~mb_alignment_m1;
     const SystemLong raw_address     = reinterpret_cast<SystemLong>(ptr);
@@ -84,30 +84,28 @@ inline static bool TestMemoryBlockVerifyAlignment(void *ptr, SystemLong alignmen
 template <SizeT32 Alignment_T>
 static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemLong capacity,
                             SystemLong expected_capacity) {
+    constexpr SystemLong bitmap_word_bits = static_cast<SystemLong>(sizeof(SystemLong) * 8U);
+
+    static_assert(Alignment_T > 0, "Alignment must be nonzero");
+    static_assert(bitmap_word_bits == MemoryBlockPointerWidth, "Bitmap width does not match SystemLong");
+
     using MemoryBlockT = MemoryBlock<Alignment_T>;
 
-    MemoryBlockT mb_{capacity};
-    MemoryBlockT mb{QUtility::Move(mb_)};
-    SystemLong   reserve_bit_index;
-    SystemLong   reserve_table_index;
+    MemoryBlockT *mb_p = MemoryBlockT::New(capacity);
+    MemoryBlockT &mb   = *mb_p;
+    SystemLong    reserve_bit_index;
+    SystemLong    reserve_table_index;
 
-#ifdef QENTEM_SYSTEM_MEMORY_FALLBACK
-    test.IsTrue(mb.Capacity() >= SystemLong{expected_capacity}, __LINE__);
-#else
-    test.IsEqual(mb.Capacity(), SystemLong{expected_capacity}, __LINE__);
-#endif
-
-    test.IsNotNull(mb.Base(), __LINE__);
+    test.IsEqual(mb.Capacity(), (expected_capacity - sizeof(MemoryBlockT)), __LINE__);
+    test.IsNotNull(mb.Table(), __LINE__);
     test.IsNotNull(mb.Data(), __LINE__);
-    test.IsEqual(static_cast<const char *>(mb.End()), (static_cast<const char *>(mb.Base()) + mb.Capacity()), __LINE__);
+    test.IsEqual(static_cast<const char *>(mb.End()), (static_cast<const char *>(mb.Table()) + mb.Capacity()),
+                 __LINE__);
     test.IsNotEqual(mb.TableSize(), SystemLong{0}, __LINE__);
     test.IsTrue(mb.IsEmpty(), __LINE__);
     test.IsNotEqual(mb.Available(), mb.Capacity(), __LINE__);
     test.IsEqual(mb.Available(), mb.UsableSize(), __LINE__);
     test.IsTrue(mb.Capacity() - mb.TableSize() >= mb.Available(), __LINE__);
-#ifndef QENTEM_SYSTEM_MEMORY_FALLBACK
-    test.IsTrue(TestMemoryBlockVerifyAlignment(mb.Base(), Alignment_T), __LINE__);
-#endif
     test.IsTrue(TestMemoryBlockVerifyAlignment(mb.Data(), Alignment_T), __LINE__);
 
     SizeT32 default_alignment = Alignment_T;
@@ -121,43 +119,27 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
     test.IsEqual(MemoryBlockT::DefaultAlignmentBit(), alignment, __LINE__);
 
     mb.ClearTable();
-    SystemLong diff = static_cast<SystemLong>(static_cast<char *>(mb.Data()) - static_cast<char *>(mb.Base()));
-    SystemLong unusable_regions     = diff / Alignment_T;
-    SystemLong unusable_regions_rem = diff % Alignment_T;
 
-#ifdef QENTEM_SYSTEM_MEMORY_FALLBACK
-    if (unusable_regions_rem != 0) {
-        ++unusable_regions;
-    }
-#else
-    test.IsEqual(unusable_regions_rem, SystemLong{0}, __LINE__);
-#endif
+    const SystemLong diff = static_cast<SystemLong>(static_cast<char *>(mb.Data()) - static_cast<char *>(mb.Table()));
+    const SystemLong usable_end           = reinterpret_cast<SystemLong>(mb.End()) & MemoryBlockT::ALIGNMENT_MASK_INV;
+    const SystemLong expected_usable_size = (usable_end - reinterpret_cast<SystemLong>(mb.Data()));
 
-    test.IsEqual((mb.Capacity() - mb.UsableSize()) / Alignment_T, unusable_regions, __LINE__);
+    test.IsEqual(mb.UsableSize(), expected_usable_size, __LINE__);
 
-    const SizeT32 unusable_indices = static_cast<SizeT32>(unusable_regions / MemoryBlockPointerWidth);
+    test.IsEqual(expected_usable_size % Alignment_T, SystemLong{0}, __LINE__);
 
-    const SystemLong table_size = (mb.Capacity() > (Alignment_T * MemoryBlockPointerWidth))
-                                      ? ((mb.Capacity() / (Alignment_T * MemoryBlockPointerWidth)) - unusable_indices)
-                                      : 1;
+    const SystemLong usable_chunks = (expected_usable_size / Alignment_T);
+    const SystemLong remainder     = (usable_chunks % bitmap_word_bits);
+    const SystemLong table_size    = (usable_chunks / bitmap_word_bits) + ((remainder != 0) ? 1 : 0);
+    const SystemLong unused_bits   = ((remainder != 0) ? (bitmap_word_bits - remainder) : 0);
 
     test.IsEqual(mb.TableSize(), table_size, __LINE__);
 
-    while (unusable_regions >= MemoryBlockPointerWidth) {
-        unusable_regions -= MemoryBlockPointerWidth;
-    }
+    test.IsTrue((table_size * sizeof(SystemLong)) <= diff, __LINE__);
+    test.IsEqual(mb.TableSize(), table_size, __LINE__);
 
-    const SystemLong chunk_count = (mb.Capacity() >> MemoryBlockT::DefaultAlignmentBit());
-
-    TestMemoryBlockSeedTableEnd(
-        test, a_table, static_cast<SizeT>(mb.TableSize()),
-        (unusable_regions + ((chunk_count >= MemoryBlockPointerWidth)
-                                 ? 0
-                                 : (MemoryBlockPointerWidth -
-                                    static_cast<SizeT32>(mb.Capacity() >> MemoryBlockT::DefaultAlignmentBit())))),
-        __LINE__);
-    test.IsEqual(mb.TableSize(), a_table.Size(), __LINE__);
-    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Base())), __LINE__);
+    TestMemoryBlockSeedTableEnd(test, a_table, static_cast<SizeT>(mb.TableSize()), unused_bits, __LINE__);
+    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Table())), __LINE__);
 
     mb.DecreaseAvailable(512);
     test.IsFalse(mb.IsEmpty(), __LINE__);
@@ -191,7 +173,7 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
 
     mb.ReserveRegion(0, 0, mb.Available() / Alignment_T);
 
-    SystemLong *table   = static_cast<SystemLong *>(mb.Base());
+    SystemLong *table   = static_cast<SystemLong *>(mb.Table());
     SystemLong  t_index = 0;
 
     while (t_index < mb.TableSize()) {
@@ -200,7 +182,7 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
     }
 
     mb.ReleaseRegion(region, mb.Available() / Alignment_T);
-    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Base())), __LINE__);
+    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Table())), __LINE__);
 
     region = mb.Data();
     mb.ReserveRegion(0, 0, 1);
@@ -208,7 +190,7 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
     SystemLong map0 = table[0];
     test.IsEqual(table[0], (map0 | SystemLong{1} << (MemoryBlockPointerWidth - 1)), __LINE__);
     mb.ReleaseRegion(region, 1);
-    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Base())), __LINE__);
+    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Table())), __LINE__);
 
     region = mb.Data();
     mb.ReserveRegion(0, 0, 2);
@@ -216,7 +198,7 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
     map0 = table[0];
     test.IsEqual(table[0], (map0 | SystemLong{3} << (MemoryBlockPointerWidth - 2)), __LINE__);
     mb.ReleaseRegion(region, 2);
-    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Base())), __LINE__);
+    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Table())), __LINE__);
 
     region = mb.Data();
     mb.ReserveRegion(0, 0, 3);
@@ -224,9 +206,9 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
     map0 = table[0];
     test.IsEqual(table[0], (map0 | SystemLong{7} << (MemoryBlockPointerWidth - 3)), __LINE__);
     mb.ReleaseRegion(region, 3);
-    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Base())), __LINE__);
+    test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Table())), __LINE__);
 
-    if (((mb.TableSize() * MemoryBlockPointerWidth) - unusable_regions) > MemoryBlockPointerWidth * SystemLong{2}) {
+    if (usable_chunks > (MemoryBlockPointerWidth * SystemLong{2})) {
         region =
             (static_cast<char *>(mb.Data()) + ((MemoryBlockPointerWidth - 8) << MemoryBlockT::DefaultAlignmentBit()));
 
@@ -242,7 +224,7 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
         test.IsEqual(table[1], (map1 | (SystemLong{255} << (MemoryBlockPointerWidth - 8))), __LINE__);
 
         mb.ReleaseRegion(region, 16);
-        test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Base())), __LINE__);
+        test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Table())), __LINE__);
 
         region = mb.Data();
         mb.ReserveRegion(0, 0, 3);
@@ -267,23 +249,10 @@ static void TestMemoryBlock(QTest &test, LiteArray<SystemLong> &a_table, SystemL
         mb.ReleaseRegion(region, 3);
         mb.ReleaseRegion(region2, 16);
 
-        test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Base())), __LINE__);
+        test.IsTrue(TestMemoryBlockVerifyTable(a_table, static_cast<SystemLong *>(mb.Table())), __LINE__);
     }
-    ///////////////////
-    const SystemLong mb_capacity = mb.Capacity();
 
-    MemoryBlockT mb2{QUtility::Move(mb)};
-    test.IsEqual(mb2.Capacity(), mb_capacity, __LINE__);
-    test.IsNotNull(mb2.Base(), __LINE__);
-    test.IsNotNull(mb2.Data(), __LINE__);
-    test.IsNotEqual(mb2.TableSize(), SystemLong{0}, __LINE__);
-
-    MemoryBlockT mb3;
-    mb3 = QUtility::Move(mb2);
-    test.IsEqual(mb3.Capacity(), mb_capacity, __LINE__);
-    test.IsNotNull(mb3.Base(), __LINE__);
-    test.IsNotNull(mb3.Data(), __LINE__);
-    test.IsNotEqual(mb3.TableSize(), SystemLong{0}, __LINE__);
+    mb_p->Release();
 }
 
 static int RunMemoryBlockTests() {
