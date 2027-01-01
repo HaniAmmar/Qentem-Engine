@@ -45,14 +45,19 @@ QENTEM_NOINLINE static SizeT64 HexStringToNumber(const char *str) noexcept {
 template <typename Number_T>
 QENTEM_NOINLINE static void IntToStreamEqual(QTest &test, StringStream<char> &stream, Number_T number,
                                              const char *expected, unsigned long line) {
+    stream.Clear();
     Digit::NumberToString(stream, number);
     test.IsEqual(stream, expected, line);
-    stream.Clear();
 }
 
 template <typename Number_T>
 QENTEM_NOINLINE static void RealToStreamEqual(QTest &test, StringStream<char> &stream, Number_T number,
                                               Digit::RealFormatInfo format, const char *expected, unsigned long line) {
+    stream.Clear();
+
+    // constexpr SizeT offset{10};
+    // stream.SetLength(offset);
+
     Digit::NumberToString(stream, number, format);
 
     if (!test.HasError() || test.ContinueOnErrorEnabled()) {
@@ -65,16 +70,17 @@ QENTEM_NOINLINE static void RealToStreamEqual(QTest &test, StringStream<char> &s
 
         (void)expected;
 #else
+        // const StringView<char> str_number{(stream.First() + offset), SizeT(stream.Length() - offset)};
         test.IsEqual(stream, expected, line);
 #endif
-
-        stream.Clear();
     }
 }
 
 template <typename Number_T>
 QENTEM_NOINLINE static void RealToStreamEqualFixed(QTest &test, StringStream<char> &stream, Number_T number,
                                                    SizeT32 precision, const char *expected, unsigned long line) {
+    stream.Clear();
+
     Digit::NumberToString(stream, number, Digit::RealFormatInfo{precision, Digit::RealFormatType::Fixed});
 
     if (!test.HasError() || test.ContinueOnErrorEnabled()) {
@@ -90,8 +96,6 @@ QENTEM_NOINLINE static void RealToStreamEqualFixed(QTest &test, StringStream<cha
 #else
         test.IsEqual(stream, expected, line);
 #endif
-
-        stream.Clear();
     }
 }
 
@@ -108,7 +112,6 @@ QENTEM_NOINLINE static void RealToStreamEqualSemiFixed(QTest &test, StringStream
 
     if (!test.HasError() || test.ContinueOnErrorEnabled()) {
         test.IsEqual(str_number, expected, line);
-        stream.Clear();
     }
 }
 
@@ -525,6 +528,31 @@ static void TestStringToNumber2(QTest &test) {
     test.IsFalse(valid, __LINE__);
 
     str   = "1e-999";
+    valid = StringToNumber(test, number_double, str);
+    test.IsFalse(valid, __LINE__);
+
+    // Exponent accumulation and subsequent exponent adjustments must not wrap.
+    str   = "1e4294967295";
+    valid = StringToNumber(test, number_double, str);
+    test.IsFalse(valid, __LINE__);
+
+    str   = "1e4294967296";
+    valid = StringToNumber(test, number_double, str);
+    test.IsFalse(valid, __LINE__);
+
+    str   = "1e4294967297";
+    valid = StringToNumber(test, number_double, str);
+    test.IsFalse(valid, __LINE__);
+
+    str   = "1e-4294967295";
+    valid = StringToNumber(test, number_double, str);
+    test.IsFalse(valid, __LINE__);
+
+    str   = "1e-4294967296";
+    valid = StringToNumber(test, number_double, str);
+    test.IsFalse(valid, __LINE__);
+
+    str   = "1e-4294967297";
     valid = StringToNumber(test, number_double, str);
     test.IsFalse(valid, __LINE__);
 }
@@ -2488,6 +2516,253 @@ static void TestHexStringToNumber2(QTest &test) {
     test.IsEqual(number, 9838263505853157649ULL, __LINE__);
 }
 
+static void TestToHex1(QTest &test, StringStream<char> &stream) {
+    StringView<char> hex;
+    SizeT32          length;
+
+    hex = "0";
+    test.IsEqual(Digit::NumberToHexMinimal(nullptr, SizeT8{0}), 0U, __LINE__);
+
+    hex    = "F0";
+    length = Digit::NumberToHexMinimal(stream.Buffer(SizeT{2}), SizeT8{0xF0});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "F";
+    stream.SetLength(SizeT{1});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT8{0x0F});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "FC";
+    stream.SetLength(SizeT{2});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT8{0xFC});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "";
+    stream.SetLength(SizeT{0});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "ABCD";
+    stream.SetLength(SizeT{4});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0xABCD});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "fedc";
+    stream.SetLength(SizeT{4});
+    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT16{0xFEDC});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex    = "xxxc";
+    stream = hex;
+    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT16{0x000C});
+    test.IsEqual(length, SizeT{1}, __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex    = "xxAB";
+    stream = hex;
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0x00AB});
+    test.IsEqual(length, SizeT{2}, __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "AB00";
+    stream.SetLength(SizeT{4});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0xAB00});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex    = "0AB0";
+    stream = hex;
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0x0AB0});
+    test.IsEqual(length, SizeT{3}, __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "00000000";
+    stream.Clear();
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0});
+    test.IsEqual(length, stream.Length(), __LINE__);
+
+    hex    = "000000AB";
+    stream = hex;
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0x000000AB});
+    test.IsEqual(length, SizeT{2}, __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex    = "00FFCDAB";
+    stream = hex;
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0x00FFCDAB});
+    test.IsEqual(length, SizeT{6}, __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "FEDCABCD";
+    stream.SetLength(SizeT{8});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0xFEDCABCD});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "12345678";
+    stream.SetLength(SizeT{8});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0x12345678});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "87654321";
+    stream.SetLength(SizeT{8});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0x87654321});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "0000000000000000";
+    stream.Clear();
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT64{0});
+    test.IsEqual(length, stream.Length(), __LINE__);
+
+    hex = "12345678abcdef01";
+    stream.SetLength(SizeT{16});
+    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT64{0x12345678abcdef01});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "1000000000000001";
+    stream.SetLength(SizeT{16});
+    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT64{0x1000000000000001});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "1000000000000000";
+    stream.SetLength(SizeT{16});
+    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT64{0x1000000000000000});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex    = "0000000000000001";
+    stream = hex;
+    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT64{0x0000000000000001});
+    test.IsEqual(length, SizeT{1}, __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "1234567812345678";
+    stream.SetLength(SizeT{16});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT64{0x1234567812345678});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "8765432187654321";
+    stream.SetLength(SizeT{16});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT64{0x8765432187654321});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "FFFFFFFFFFFFFFFF";
+    stream.SetLength(SizeT{16});
+    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT64{0xFFFFFFFFFFFFFFFF});
+    test.IsEqual(length, stream.Length(), __LINE__);
+    test.IsEqual(stream, hex, __LINE__);
+}
+
+static void TestToHex2(QTest &test, StringStream<char> &stream) {
+    StringView<char> hex;
+
+    hex = "00";
+    stream.SetLength(SizeT{2});
+    Digit::NumberToHex(stream.Storage(), SizeT8{0x00});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "F0";
+    stream.SetLength(SizeT{2});
+    Digit::NumberToHex(stream.Storage(), SizeT8{0xF0});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "0F";
+    stream.SetLength(SizeT{2});
+    Digit::NumberToHex(stream.Storage(), SizeT8{0x0F});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "FC";
+    stream.SetLength(SizeT{2});
+    Digit::NumberToHex(stream.Storage(), SizeT8{0xFC});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "0000";
+    stream.SetLength(SizeT{4});
+    Digit::NumberToHex(stream.Storage(), SizeT16{0});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "ABCD";
+    stream.SetLength(SizeT{4});
+    Digit::NumberToHex(stream.Storage(), SizeT16{0xABCD});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "fedc";
+    stream.SetLength(SizeT{4});
+    Digit::NumberToHex<true>(stream.Storage(), SizeT16{0xFEDC});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "00000000";
+    stream.SetLength(SizeT{8});
+    Digit::NumberToHex(stream.Storage(), SizeT32{0});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "FEDCABCD";
+    stream.SetLength(SizeT{8});
+    Digit::NumberToHex(stream.Storage(), SizeT32{0xFEDCABCD});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "12345678";
+    stream.SetLength(SizeT{8});
+    Digit::NumberToHex(stream.Storage(), SizeT32{0x12345678});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "87654321";
+    stream.SetLength(SizeT{8});
+    Digit::NumberToHex(stream.Storage(), SizeT32{0x87654321});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "0000000000000000";
+    stream.SetLength(SizeT{16});
+    Digit::NumberToHex(stream.Storage(), SizeT64{0});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "12345678abcdef01";
+    stream.SetLength(SizeT{16});
+    Digit::NumberToHex<true>(stream.Storage(), SizeT64{0x12345678abcdef01});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "1234567812345678";
+    stream.SetLength(SizeT{16});
+    Digit::NumberToHex(stream.Storage(), SizeT64{0x1234567812345678});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "8765432187654321";
+    stream.SetLength(SizeT{16});
+    Digit::NumberToHex(stream.Storage(), SizeT64{0x8765432187654321});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex = "FFFFFFFFFFFFFFFF";
+    stream.SetLength(SizeT{16});
+    Digit::NumberToHex(stream.Storage(), SizeT64{0xFFFFFFFFFFFFFFFF});
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex                   = "46464646464646464646464646464646";
+    StringView<char> text = "FFFFFFFFFFFFFFFF";
+    stream.Clear();
+    Digit::ToHex(stream.Buffer(text.Length() * 2U), reinterpret_cast<const SizeT8 *>(text.First()), text.Length());
+    test.IsEqual(stream, hex, __LINE__);
+
+    hex =
+        "436F6E73656374657475722061646970697363696E6720656C697420717569737175652066617563696275732065782073617069656E207669746165";
+    text = "Consectetur adipiscing elit quisque faucibus ex sapien vitae";
+    stream.Clear();
+    Digit::ToHex(stream.Buffer(text.Length() * 2U), reinterpret_cast<const SizeT8 *>(text.First()), text.Length());
+    test.IsEqual(stream, hex, __LINE__);
+
+    stream.Clear();
+}
+
 static void TestIntToString1(QTest &test, StringStream<char> &stream) {
     IntToStreamEqual(test, stream, char{100}, "100", __LINE__);
     IntToStreamEqual(test, stream, SizeT8{255}, "255", __LINE__);
@@ -3077,6 +3352,8 @@ static void TestDoubleToString4(QTest &test, StringStream<char> &stream) {
     RealToStreamEqual(test, stream, 444444444444444444444.0, 6U, "4.44444e+20", __LINE__);
     RealToStreamEqual(test, stream, 555555555555555555555.0, 6U, "5.55556e+20", __LINE__);
     RealToStreamEqual(test, stream, 3668262915145728.0, 6U, "3.66826e+15", __LINE__);
+    RealToStreamEqual(test, stream, 733652.0, 6U, "733652", __LINE__);
+    RealToStreamEqual(test, stream, 7336525.0, 6U, "7.33652e+06", __LINE__);
     RealToStreamEqual(test, stream, 7336525830291456.0, 6U, "7.33653e+15", __LINE__);
     RealToStreamEqual(test, stream, 7336535830291456.0, 6U, "7.33654e+15", __LINE__);
     RealToStreamEqual(test, stream, 14673051660582912.0, 6U, "1.46731e+16", __LINE__);
@@ -3785,486 +4062,65 @@ static void TestDoubleToString9(QTest &test, StringStream<char> &stream) {
         __LINE__);
 }
 
-static void TestDoubleToStringSemiFixed(QTest &test, StringStream<char> &stream) {
-    RealToStreamEqualSemiFixed(test, stream, -0.0, 6U, "-0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0, 6U, "0", __LINE__);
+static void TestDoubleToString10(QTest &test, StringStream<char> &stream) {
+    RealToStreamEqual(test, stream, 2.75, 2U, "2.8", __LINE__);
+    RealToStreamEqual(test, stream, 105709.5, 6U, "105710", __LINE__);
+    RealToStreamEqual(test, stream, 113890.5, 6U, "113890", __LINE__);
+    RealToStreamEqual(test, stream, -16803018333470.047, 15U, "-16803018333470", __LINE__);
+    RealToStreamEqual(test, stream, 565.89, 2U, "5.7e+02", __LINE__);
+    RealToStreamEqual(test, stream, -45.63, 1U, "-5e+01", __LINE__);
+    RealToStreamEqual(test, stream, -705.61, 2U, "-7.1e+02", __LINE__);
+    RealToStreamEqual(test, stream, 9.9999995, 6U, "10", __LINE__);
+    RealToStreamEqual(test, stream, 999999.5, 6U, "1e+06", __LINE__);
+    RealToStreamEqual(test, stream, 99999.95, 6U, "99999.9", __LINE__);
+    RealToStreamEqual(test, stream, 9.999995e-05, 6U, "0.0001", __LINE__);
+    RealToStreamEqual(test, stream, 2.5, 1U, "2", __LINE__);
+    RealToStreamEqual(test, stream, 3.5, 1U, "4", __LINE__);
+    RealToStreamEqual(test, stream, 0.125, 2U, "0.12", __LINE__);
+    RealToStreamEqual(test, stream, 123456.0, 0U, "1e+05", __LINE__);
+    RealToStreamEqual(test, stream, 0.3333333333333333, 40U, "0.3333333333333333148296162562473909929395", __LINE__);
+    RealToStreamEqual(test, stream, 1e+23, 17U, "9.9999999999999992e+22", __LINE__);
+    RealToStreamEqual(test, stream, 5e-324, 17U, "4.9406564584124654e-324", __LINE__);
+    RealToStreamEqual(test, stream, 2.2250738585072014e-308, 17U, "2.2250738585072014e-308", __LINE__);
+    RealToStreamEqual(test, stream, 1.7976931348623157e+308, 17U, "1.7976931348623157e+308", __LINE__);
+    RealToStreamEqual(test, stream, 4.35e-300, 6U, "4.35e-300", __LINE__);
+    RealToStreamEqual(test, stream, 6.02214076e+23, 9U, "6.02214076e+23", __LINE__);
+    RealToStreamEqual(test, stream, -1e-07, 6U, "-1e-07", __LINE__);
+    RealToStreamEqual(test, stream, 100000.0, 6U, "100000", __LINE__);
+    RealToStreamEqual(test, stream, 1000000.0, 6U, "1e+06", __LINE__);
+    RealToStreamEqual(test, stream, 105709.5, 0U, "1e+05", __LINE__);
+    RealToStreamEqual(test, stream, 0.5, 0U, "0.5", __LINE__);
+    RealToStreamEqual(test, stream, 250001.0, 1U, "3e+05", __LINE__);
+    RealToStreamEqual(test, stream, 65029.0, 1U, "7e+04", __LINE__);
+    RealToStreamEqual(test, stream, 4503599627370496.0, 0U, "5e+15", __LINE__);
+    RealToStreamEqual(test, stream, 14506.1, 2U, "1.5e+04", __LINE__);
+    RealToStreamEqual(test, stream, 112506.0, 3U, "1.13e+05", __LINE__);
+    RealToStreamEqual(test, stream, 10505200.0, 2U, "1.1e+07", __LINE__);
 
-    RealToStreamEqualSemiFixed(test, stream, 1.0, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.0, 6U, "2", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 3.0, 6U, "3", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 4.0, 6U, "4", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.0, 6U, "5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 6.0, 6U, "6", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 7.0, 6U, "7", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 8.0, 6U, "8", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.0, 6U, "9", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 220.0, 6U, "220", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1, 6U, "0.1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.2, 6U, "0.2", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.3, 6U, "0.3", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.4, 6U, "0.4", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.5, 6U, "0.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.6, 6U, "0.6", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.7, 6U, "0.7", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.8, 6U, "0.8", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9, 6U, "0.9", __LINE__);
+    RealToStreamEqual(test, stream, 14452.0, 3U, "1.45e+04", __LINE__);
+    RealToStreamEqual(test, stream, 14451.0, 3U, "1.45e+04", __LINE__);
+    RealToStreamEqual(test, stream, 130910057922560.0F, 12U, "1.30910057923e+14", __LINE__);
 
-    RealToStreamEqualSemiFixed(test, stream, 0.09, 6U, "0.09", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.009, 6U, "0.009", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0009, 6U, "0.0009", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.00009, 6U, "0.00009", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000009, 6U, "0.000009", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0000009, 6U, "0.000001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.00000009, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000000009, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0000000009, 6U, "0", __LINE__);
+    RealToStreamEqual(test, stream, 2.2250738585072014e-308, 350U,
+                      "2.225073858507201383090232717332404064219215980462331830553327416887204434813918"
+                      "19585428315901251102056406733973103581100515243416155346010885601238537771882113"
+                      "07779935320023304796101474425836360719215650469425037342083752508066506166581589"
+                      "48720491179968591639648500635908770118304874799780887753749949451580451605050915"
+                      "399856582470818645113537935805e-308",
+                      __LINE__);
 
-    RealToStreamEqualSemiFixed(test, stream, 0.01, 6U, "0.01", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.001, 6U, "0.001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0001, 6U, "0.0001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.00001, 6U, "0.00001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000001, 6U, "0.000001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0000001, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.00000001, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000000001, 6U, "0", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.02, 6U, "0.02", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.002, 6U, "0.002", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0002, 6U, "0.0002", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.00002, 6U, "0.00002", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000002, 6U, "0.000002", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0000002, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.00000002, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000000002, 6U, "0", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 1.5, 6U, "1.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.05, 6U, "1.05", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.005, 6U, "1.005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0005, 6U, "1.0005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.00005, 6U, "1.00005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.000005, 6U, "1.000005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0000005, 6U, "1.000001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.00000005, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.000000005, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0000000005, 6U, "1", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 1.9, 6U, "1.9", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.09, 6U, "1.09", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.009, 6U, "1.009", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0009, 6U, "1.0009", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.00009, 6U, "1.00009", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.000009, 6U, "1.000009", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0000009, 6U, "1.000001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.00000009, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.000000009, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0000000009, 6U, "1", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 1.1, 6U, "1.1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.01, 6U, "1.01", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.001, 6U, "1.001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0001, 6U, "1.0001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.00001, 6U, "1.00001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.000001, 6U, "1.000001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0000001, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.00000001, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.000000001, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0000000001, 6U, "1", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.1000000000000006, 6U, "0.1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000000000000011, 6U, "0", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.02, 6U, "0.02", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.002, 6U, "0.002", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0002, 6U, "0.0002", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 123456789.0, 6U, "123456789", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2147483647.0, 6U, "2147483647", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 4294967295.0, 6U, "4294967295", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 4294967295.625, 6U, "4294967295.625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2251799813685247.0, 6U, "2251799813685247", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 4503599627370495.0, 6U, "4503599627370495", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 4611686018427387904.0, 6U, "4611686018427387904", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9223372036854775808.0, 6U, "9223372036854775808", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.9000000000000006, 6U, "0.9", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 9.999999999999999, 6U, "10", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1999999.0, 6U, "1999999", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9999999999999999.0, 6U, "10000000000000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 999999999999999999.0, 6U, "1000000000000000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9999999999999999999.0, 6U, "10000000000000000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 99999999999999999999.0, 6U, "100000000000000000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9999999999999999999999999999999999999999.0, 6U,
-                               "10000000000000000303786028427003666890752", __LINE__);
-    RealToStreamEqualSemiFixed(
-        test, stream, 99e100, 6U,
-        "989999999999999971062477677470550235220096190889648004812994130017827049653182301025734968880029237248",
-        __LINE__);
-
-    RealToStreamEqual(test, stream, 599.9999, 6U, "600", __LINE__);
-    RealToStreamEqual(test, stream, 6999.999, 6U, "7000", __LINE__);
-    RealToStreamEqual(test, stream, 79999.999, 6U, "80000", __LINE__);
-    RealToStreamEqual(test, stream, 899999.999, 6U, "900000", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.999, 6U, "0.999", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.999999, 6U, "0.999999", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.999999999, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.999999999, 6U, "10", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 99.999999999, 6U, "100", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 999.999999999, 6U, "1000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.999999999999999, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999999, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999999, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999995, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999959, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999996, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.99999999999999959, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.99999999999999999, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.99999999999999999999999999999999, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.99999999999999999999999999999999999999999, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999999e-99, 6U, "0", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 10000005.0, 6U, "10000005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 10000005.0, 7U, "10000005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 10000006.0, 7U, "10000006", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 10000000.0, 6U, "10000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 69999999.0, 6U, "69999999", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 999999999.0, 6U, "999999999", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.10000000, 6U, "0.1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9999999, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.19999999, 6U, "0.2", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.29999999, 6U, "0.3", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.39999999, 6U, "0.4", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.49999999, 6U, "0.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.59999999, 6U, "0.6", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.69999999, 6U, "0.7", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.79999999, 6U, "0.8", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.89999999, 6U, "0.9", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.99999999, 6U, "1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.99999999, 6U, "2", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.99999999, 6U, "3", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 3.99999999, 6U, "4", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 4.99999999, 6U, "5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.99999999, 6U, "6", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 6.99999999, 6U, "7", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 7.99999999, 6U, "8", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 8.99999999, 6U, "9", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.99999999, 6U, "10", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 99.99999999, 6U, "100", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 999.99999999, 6U, "1000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 99999.89999999, 6U, "99999.9", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 99999.99999999, 6U, "100000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 999999.99999999, 6U, "1000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9e-50, 6U, "0", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 1e1, 6U, "10", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e2, 6U, "100", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e3, 6U, "1000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e4, 6U, "10000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e5, 6U, "100000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e10, 6U, "10000000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e13, 6U, "10000000000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e15, 6U, "1000000000000000", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 1e-1, 6U, "0.1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e-2, 6U, "0.01", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e-3, 6U, "0.001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e-4, 6U, "0.0001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e-5, 6U, "0.00001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e-10, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e-13, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e-14, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1e-15, 6U, "0", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 1.25e-50, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.125e-50, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.125e+10, 6U, "11250000000", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, -854534.5, 6U, "-854534.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -854534.05, 6U, "-854534.05", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 854534.5, 6U, "854534.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 854534.05, 6U, "854534.05", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9765625.9, 6U, "-9765625.9", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.2765625, 6U, "-0.276562", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 97765625.0, 6U, "97765625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 97765645.0, 6U, "97765645", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 97765665.0, 6U, "97765665", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 97765685.0, 6U, "97765685", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 97765605.0, 6U, "97765605", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 9.9999925, 6U, "9.999992", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.9999945, 6U, "9.999994", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.9999965, 6U, "9.999996", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.9999985, 6U, "9.999999", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.9999905, 6U, "9.99999", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 1.7765625, 6U, "1.776563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1765625, 6U, "0.176563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.2765625, 6U, "0.276562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.3765625, 6U, "0.376563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.4765625, 6U, "0.476562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.5765625, 6U, "0.576562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.6765625, 6U, "0.676562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.7765625, 6U, "0.776563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.8765625, 6U, "0.876563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765625, 6U, "0.976562", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 2.1765625, 6U, "2.176563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.2765625, 6U, "2.276562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.3765625, 6U, "2.376562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.4765625, 6U, "2.476562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.5765625, 6U, "2.576563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.6765625, 6U, "2.676563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.7765625, 6U, "2.776562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.8765625, 6U, "2.876562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.9765625, 6U, "2.976562", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 5.165625, 6U, "5.165625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.265625, 6U, "5.265625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.365625, 6U, "5.365625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.465625, 6U, "5.465625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.565625, 6U, "5.565625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.665625, 6U, "5.665625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.765625, 6U, "5.765625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.865625, 6U, "5.865625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.965625, 6U, "5.965625", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 9.7765615, 6U, "9.776561", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.7765625, 6U, "9.776563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.7765635, 6U, "9.776563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.7765645, 6U, "9.776564", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.7765655, 6U, "9.776566", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.7765665, 6U, "9.776566", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.7765675, 6U, "9.776568", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.7765685, 6U, "9.776568", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.7765695, 6U, "9.77657", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765615, 6U, "0.976561", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765625, 6U, "0.976562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765635, 6U, "0.976564", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765645, 6U, "0.976564", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765655, 6U, "0.976565", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765665, 6U, "0.976567", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765675, 6U, "0.976568", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765685, 6U, "0.976568", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.9765695, 6U, "0.976569", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.765625e-1, 6U, "0.976562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.765625e-2, 6U, "0.097656", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.765625e-3, 6U, "0.009766", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.765625e-4, 6U, "0.000977", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.765625e-5, 6U, "0.000098", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.765625e-10, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.765625e-13, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.765625e-14, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.765625e-15, 6U, "0", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, -9765625.0, 6U, "-9765625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9765695.0, 6U, "-9765695", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9999465.0, 6U, "-9999465", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.999945, 6U, "-9.999945", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, -1.8765625, 6U, "-1.876562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.1765625, 6U, "-0.176563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.2765625, 6U, "-0.276562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.3765625, 6U, "-0.376563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.4765625, 6U, "-0.476562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.5765625, 6U, "-0.576562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.6765625, 6U, "-0.676562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.7765625, 6U, "-0.776563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.8765625, 6U, "-0.876563", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765625, 6U, "-0.976562", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, -2.8165625, 6U, "-2.816562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -2.2653625, 6U, "-2.265363", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -2.3653625, 6U, "-2.365362", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -2.4653625, 6U, "-2.465362", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -2.5653625, 6U, "-2.565362", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -2.6653625, 6U, "-2.665363", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -2.7653625, 6U, "-2.765363", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -2.8653625, 6U, "-2.865362", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -2.9653625, 6U, "-2.965362", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, -5.1656325, 6U, "-5.165633", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -5.2656325, 6U, "-5.265632", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -5.3656325, 6U, "-5.365633", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -5.4656325, 6U, "-5.465632", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -5.5656325, 6U, "-5.565633", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -5.6656325, 6U, "-5.665633", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -5.7656325, 6U, "-5.765632", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -5.8656325, 6U, "-5.865633", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -5.9656325, 6U, "-5.965632", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, -9.765615, 6U, "-9.765615", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765625, 6U, "-9.765625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765635, 6U, "-9.765635", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765645, 6U, "-9.765645", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765655, 6U, "-9.765655", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765665, 6U, "-9.765665", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765675, 6U, "-9.765675", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765685, 6U, "-9.765685", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765695, 6U, "-9.765695", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765615, 6U, "-0.976561", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765625, 6U, "-0.976562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765635, 6U, "-0.976564", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765645, 6U, "-0.976564", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765655, 6U, "-0.976565", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765665, 6U, "-0.976567", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765675, 6U, "-0.976568", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765685, 6U, "-0.976568", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -0.9765695, 6U, "-0.976569", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765625e-1, 6U, "-0.976562", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765625e-2, 6U, "-0.097656", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765625e-3, 6U, "-0.009766", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765625e-4, 6U, "-0.000977", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, -9.765625e-5, 6U, "-0.000098", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.00001844674407370955161500, 6U, "0.000018", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0001844674407370955161500, 6U, "0.000184", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.001844674407370955161500, 6U, "0.001845", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.001844674407370955161500, 6U, "5.001845", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.01844674407370955161500, 6U, "0.018447", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1844674407370955161500, 6U, "0.184467", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.05, 6U, "0.05", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.005, 6U, "0.005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0005, 6U, "0.0005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.00005, 6U, "0.00005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000005, 6U, "0.000005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.55, 6U, "1.55", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0055, 6U, "1.0055", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0059999, 6U, "1.006", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0099999, 6U, "1.01", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.00055, 6U, "0.00055", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.00055, 6U, "1.00055", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.50009, 6U, "0.50009", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000000000050000000005, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0000000000005, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0000000000000000000000000005, 6U, "0", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.3125, 6U, "5.3125", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.3, 6U, "5.3", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 5.5, 6U, "5.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.55, 6U, "0.55", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.25, 6U, "0.25", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.75, 6U, "0.75", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.125, 6U, "0.125", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.625, 6U, "0.625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.3125, 6U, "0.3125", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.95367431640625, 6U, "0.953674", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.298023223876953125, 6U, "0.298023", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1490116119384765625, 6U, "0.149012", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.7450580596923828125, 6U, "0.745058", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.37252902984619140625, 6U, "0.372529", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.186264514923095703125, 6U, "0.186265", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 1.12345, 6U, "1.12345", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.953674, 6U, "1.953674", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0953674, 6U, "1.095367", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.00953674, 6U, "1.009537", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.000953674, 6U, "1.000954", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.953674, 6U, "9.953674", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.0953674, 6U, "9.095367", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.00953674, 6U, "9.009537", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.000953674, 6U, "9.000954", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.953674, 6U, "0.953674", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0953674, 6U, "0.095367", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.00953674, 6U, "0.009537", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.000953674, 6U, "0.000954", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.123455, 6U, "0.123455", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1123405, 6U, "0.11234", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1123095, 6U, "0.11231", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.78126, 6U, "0.78126", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.300048828125, 6U, "0.300049", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.111, 6U, "0.111", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.11111, 6U, "0.11111", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1111111111111111, 6U, "0.111111", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1111111111111115, 6U, "0.111111", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.11111111111111159, 6U, "0.111111", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1111111111111116, 6U, "0.111111", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 105.625, 6U, "105.625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 25e20, 6U, "2500000000000000000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.5e21, 6U, "2500000000000000000000", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 3814697265625.0, 6U, "3814697265625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 381469725.0, 6U, "381469725", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.3814697265625, 6U, "0.38147", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 10.5, 6U, "10.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.3333, 6U, "0.3333", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 4554534.0, 6U, "4554534", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 854534.055, 6U, "854534.055", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 854534.0055, 6U, "854534.0055", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 854534.000055, 6U, "854534.000055", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 854534.0000005, 14U, "854534.00000050000381", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 8.0000005, 6U, "8.000001", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 8.000005, 6U, "8.000005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 8.005, 6U, "8.005", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0099999, 6U, "0.01", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0099999, 6U, "1.01", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.0999999, 6U, "0.1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.0999999, 6U, "1.1", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 5.55, 1U, "5.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.996, 5U, "9.996", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.996, 4U, "9.996", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.996, 3U, "9.996", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.996, 2U, "10", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 9.996, 1U, "10", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.5, 1U, "0.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 1.5, 1U, "1.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.5, 1U, "2.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 3.5, 1U, "3.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 4.5, 1U, "4.5", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.25, 1U, "2.2", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.75, 1U, "2.8", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.05, 1U, "0.1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.15, 1U, "0.1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.25, 1U, "0.2", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.35, 1U, "0.3", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.45, 1U, "0.5", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 2.626, 2U, "2.63", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.66, 2U, "2.66", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.26, 2U, "2.26", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 3.266, 2U, "3.27", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.626, 2U, "2.63", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 2.635, 2U, "2.63", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.636, 2U, "2.64", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.36, 2U, "2.36", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 3.35, 2U, "3.35", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 2.635, 2U, "2.63", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 95.0, 1U, "95", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 95.11, 1U, "95.1", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 95.99, 1U, "96", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 95000000.0, 1U, "95000000", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 3.0, 15U, "3", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 3.14, 15U, "3.14", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 140737488355327.953674, 15U, "140737488355327.953125", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 140737488355327.015625, 15U, "140737488355327.015625", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 140737458355327.953674, 15U, "140737458355327.953125", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 140737488355327.953674, 6U, "140737488355327.953125", __LINE__);
-
-    RealToStreamEqualSemiFixed(test, stream, 0.95367431640625, 20U, "0.95367431640625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.298023223876953125, 20U, "0.298023223876953125", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.1490116119384765625, 20U, "0.1490116119384765625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.7450580596923828125, 20U, "0.7450580596923828125", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.37252902984619140625, 20U, "0.37252902984619140625", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.186264514923095703125, 20U, "0.18626451492309570312", __LINE__);
-    RealToStreamEqualSemiFixed(test, stream, 0.186264514923095703125, 21U, "0.186264514923095703125", __LINE__);
+    RealToStreamEqual(test, stream, 4.9406564584124654e-324, 500U,
+                      "4.940656458412465441765687928682213723650598026143247644255856825006755072702087"
+                      "51865299836361635992379796564695445717730926656710355939796398774796010781878126"
+                      "30071319031140452784581716784898210368871863605699873072305000638740915356498438"
+                      "73124733972731696151400317153853980741262385655911710266585566867681870395603106"
+                      "24931945271591492455329305456544401127480129709999541931989409080416563324524757"
+                      "14786901472678015935523861155013480352649347201937902681071074917033322268447533"
+                      "357208324319360923829e-324",
+                      __LINE__);
 }
 
-static void TestDoubleToStringFixed(QTest &test, StringStream<char> &stream) {
+static void TestDoubleToStringFixed1(QTest &test, StringStream<char> &stream) {
     RealToStreamEqualFixed(test, stream, -0.0, 6U, "-0.000000", __LINE__);
     RealToStreamEqualFixed(test, stream, 0.0, 6U, "0.000000", __LINE__);
 
@@ -4746,6 +4602,549 @@ static void TestDoubleToStringFixed(QTest &test, StringStream<char> &stream) {
     RealToStreamEqualFixed(test, stream, 0.186264514923095703125, 21U, "0.186264514923095703125", __LINE__);
 }
 
+static void TestDoubleToStringFixed2(QTest &test, StringStream<char> &stream) {
+    RealToStreamEqualFixed(test, stream, 105709.5, 0U, "105710", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.5, 0U, "0", __LINE__);
+    RealToStreamEqualFixed(test, stream, 1.5, 0U, "2", __LINE__);
+    RealToStreamEqualFixed(test, stream, 2.5, 0U, "2", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.125, 2U, "0.12", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.375, 2U, "0.38", __LINE__);
+    RealToStreamEqualFixed(test, stream, -16803018333470.047, 1U, "-16803018333470.0", __LINE__);
+    RealToStreamEqualFixed(test, stream, -16803018333470.047, 0U, "-16803018333470", __LINE__);
+    RealToStreamEqualFixed(test, stream, 1e+22, 2U, "10000000000000000000000.00", __LINE__);
+    RealToStreamEqualFixed(test, stream, 1e-07, 3U, "0.000", __LINE__);
+    RealToStreamEqualFixed(test, stream, -1e-07, 3U, "-0.000", __LINE__);
+    RealToStreamEqualFixed(test, stream, 9.9999995, 6U, "9.999999", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.9999995, 6U, "1.000000", __LINE__);
+    RealToStreamEqualFixed(test, stream, 123456789.98765433, 6U, "123456789.987654", __LINE__);
+    RealToStreamEqualFixed(test, stream, 2.675, 2U, "2.67", __LINE__);
+    RealToStreamEqualFixed(test, stream, 1.005, 2U, "1.00", __LINE__);
+    RealToStreamEqualFixed(test, stream, 5e-324, 3U, "0.000", __LINE__);
+    RealToStreamEqualFixed(test, stream, 1.2345678901234568e+29, 3U, "123456789012345677877719597056.000", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.1, 30U, "0.100000000000000005551115123126", __LINE__);
+
+    RealToStreamEqualFixed(
+        test, stream, 1e+100, 0U,
+        R"(10000000000000000159028911097599180468360808563945281389781327557747838772170381060813469985856815104)",
+        __LINE__);
+
+    RealToStreamEqualFixed(test, stream, 7.0, 0U, "7", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.7, 0U, "1", __LINE__);
+    RealToStreamEqualFixed(test, stream, -0.7, 0U, "-1", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.9999, 0U, "1", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.72F, 0U, "1", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.0, 0U, "0", __LINE__);
+    RealToStreamEqualFixed(test, stream, -0.0, 0U, "-0", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.0F, 0U, "0", __LINE__);
+
+    RealToStreamEqualFixed(test, stream, 0.0625, 3U, "0.062", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.03125, 4U, "0.0312", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.08431553840637207F, 21U, "0.084315538406372070312", __LINE__);
+    RealToStreamEqualFixed(test, stream, 0.0078125, 6U, "0.007812", __LINE__);
+}
+
+static void TestDoubleToStringSemiFixed1(QTest &test, StringStream<char> &stream) {
+    RealToStreamEqualSemiFixed(test, stream, -0.0, 6U, "-0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0, 6U, "0", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 1.0, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.0, 6U, "2", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 3.0, 6U, "3", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 4.0, 6U, "4", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.0, 6U, "5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 6.0, 6U, "6", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 7.0, 6U, "7", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 8.0, 6U, "8", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.0, 6U, "9", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 220.0, 6U, "220", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1, 6U, "0.1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.2, 6U, "0.2", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.3, 6U, "0.3", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.4, 6U, "0.4", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.5, 6U, "0.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.6, 6U, "0.6", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.7, 6U, "0.7", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.8, 6U, "0.8", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9, 6U, "0.9", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.09, 6U, "0.09", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.009, 6U, "0.009", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0009, 6U, "0.0009", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.00009, 6U, "0.00009", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000009, 6U, "0.000009", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0000009, 6U, "0.000001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.00000009, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000000009, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0000000009, 6U, "0", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.01, 6U, "0.01", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.001, 6U, "0.001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0001, 6U, "0.0001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.00001, 6U, "0.00001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000001, 6U, "0.000001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0000001, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.00000001, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000000001, 6U, "0", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.02, 6U, "0.02", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.002, 6U, "0.002", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0002, 6U, "0.0002", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.00002, 6U, "0.00002", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000002, 6U, "0.000002", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0000002, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.00000002, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000000002, 6U, "0", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 1.5, 6U, "1.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.05, 6U, "1.05", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.005, 6U, "1.005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0005, 6U, "1.0005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.00005, 6U, "1.00005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.000005, 6U, "1.000005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0000005, 6U, "1.000001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.00000005, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.000000005, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0000000005, 6U, "1", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 1.9, 6U, "1.9", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.09, 6U, "1.09", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.009, 6U, "1.009", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0009, 6U, "1.0009", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.00009, 6U, "1.00009", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.000009, 6U, "1.000009", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0000009, 6U, "1.000001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.00000009, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.000000009, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0000000009, 6U, "1", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 1.1, 6U, "1.1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.01, 6U, "1.01", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.001, 6U, "1.001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0001, 6U, "1.0001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.00001, 6U, "1.00001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.000001, 6U, "1.000001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0000001, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.00000001, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.000000001, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0000000001, 6U, "1", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.1000000000000006, 6U, "0.1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000000000000011, 6U, "0", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.02, 6U, "0.02", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.002, 6U, "0.002", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0002, 6U, "0.0002", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 123456789.0, 6U, "123456789", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2147483647.0, 6U, "2147483647", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 4294967295.0, 6U, "4294967295", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 4294967295.625, 6U, "4294967295.625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2251799813685247.0, 6U, "2251799813685247", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 4503599627370495.0, 6U, "4503599627370495", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 4611686018427387904.0, 6U, "4611686018427387904", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9223372036854775808.0, 6U, "9223372036854775808", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.9000000000000006, 6U, "0.9", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 9.999999999999999, 6U, "10", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1999999.0, 6U, "1999999", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9999999999999999.0, 6U, "10000000000000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 999999999999999999.0, 6U, "1000000000000000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9999999999999999999.0, 6U, "10000000000000000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 99999999999999999999.0, 6U, "100000000000000000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9999999999999999999999999999999999999999.0, 6U,
+                               "10000000000000000303786028427003666890752", __LINE__);
+    RealToStreamEqualSemiFixed(
+        test, stream, 99e100, 6U,
+        "989999999999999971062477677470550235220096190889648004812994130017827049653182301025734968880029237248",
+        __LINE__);
+
+    RealToStreamEqual(test, stream, 599.9999, 6U, "600", __LINE__);
+    RealToStreamEqual(test, stream, 6999.999, 6U, "7000", __LINE__);
+    RealToStreamEqual(test, stream, 79999.999, 6U, "80000", __LINE__);
+    RealToStreamEqual(test, stream, 899999.999, 6U, "900000", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.999, 6U, "0.999", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.999999, 6U, "0.999999", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.999999999, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.999999999, 6U, "10", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 99.999999999, 6U, "100", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 999.999999999, 6U, "1000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.999999999999999, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999999, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999999, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999995, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999959, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999996, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.99999999999999959, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.99999999999999999, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.99999999999999999999999999999999, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.99999999999999999999999999999999999999999, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9999999999999999e-99, 6U, "0", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 10000005.0, 6U, "10000005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 10000005.0, 7U, "10000005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 10000006.0, 7U, "10000006", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 10000000.0, 6U, "10000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 69999999.0, 6U, "69999999", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 999999999.0, 6U, "999999999", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.10000000, 6U, "0.1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9999999, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.19999999, 6U, "0.2", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.29999999, 6U, "0.3", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.39999999, 6U, "0.4", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.49999999, 6U, "0.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.59999999, 6U, "0.6", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.69999999, 6U, "0.7", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.79999999, 6U, "0.8", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.89999999, 6U, "0.9", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.99999999, 6U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.99999999, 6U, "2", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.99999999, 6U, "3", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 3.99999999, 6U, "4", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 4.99999999, 6U, "5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.99999999, 6U, "6", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 6.99999999, 6U, "7", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 7.99999999, 6U, "8", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 8.99999999, 6U, "9", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.99999999, 6U, "10", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 99.99999999, 6U, "100", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 999.99999999, 6U, "1000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 99999.89999999, 6U, "99999.9", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 99999.99999999, 6U, "100000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 999999.99999999, 6U, "1000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9e-50, 6U, "0", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 1e1, 6U, "10", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e2, 6U, "100", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e3, 6U, "1000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e4, 6U, "10000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e5, 6U, "100000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e10, 6U, "10000000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e13, 6U, "10000000000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e15, 6U, "1000000000000000", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 1e-1, 6U, "0.1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e-2, 6U, "0.01", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e-3, 6U, "0.001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e-4, 6U, "0.0001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e-5, 6U, "0.00001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e-10, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e-13, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e-14, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e-15, 6U, "0", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 1.25e-50, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.125e-50, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.125e+10, 6U, "11250000000", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, -854534.5, 6U, "-854534.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -854534.05, 6U, "-854534.05", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 854534.5, 6U, "854534.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 854534.05, 6U, "854534.05", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9765625.9, 6U, "-9765625.9", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.2765625, 6U, "-0.276562", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 97765625.0, 6U, "97765625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 97765645.0, 6U, "97765645", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 97765665.0, 6U, "97765665", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 97765685.0, 6U, "97765685", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 97765605.0, 6U, "97765605", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 9.9999925, 6U, "9.999992", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.9999945, 6U, "9.999994", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.9999965, 6U, "9.999996", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.9999985, 6U, "9.999999", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.9999905, 6U, "9.99999", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 1.7765625, 6U, "1.776563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1765625, 6U, "0.176563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.2765625, 6U, "0.276562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.3765625, 6U, "0.376563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.4765625, 6U, "0.476562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.5765625, 6U, "0.576562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.6765625, 6U, "0.676562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.7765625, 6U, "0.776563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.8765625, 6U, "0.876563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765625, 6U, "0.976562", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 2.1765625, 6U, "2.176563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.2765625, 6U, "2.276562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.3765625, 6U, "2.376562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.4765625, 6U, "2.476562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.5765625, 6U, "2.576563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.6765625, 6U, "2.676563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.7765625, 6U, "2.776562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.8765625, 6U, "2.876562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.9765625, 6U, "2.976562", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 5.165625, 6U, "5.165625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.265625, 6U, "5.265625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.365625, 6U, "5.365625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.465625, 6U, "5.465625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.565625, 6U, "5.565625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.665625, 6U, "5.665625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.765625, 6U, "5.765625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.865625, 6U, "5.865625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.965625, 6U, "5.965625", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 9.7765615, 6U, "9.776561", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.7765625, 6U, "9.776563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.7765635, 6U, "9.776563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.7765645, 6U, "9.776564", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.7765655, 6U, "9.776566", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.7765665, 6U, "9.776566", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.7765675, 6U, "9.776568", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.7765685, 6U, "9.776568", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.7765695, 6U, "9.77657", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765615, 6U, "0.976561", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765625, 6U, "0.976562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765635, 6U, "0.976564", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765645, 6U, "0.976564", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765655, 6U, "0.976565", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765665, 6U, "0.976567", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765675, 6U, "0.976568", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765685, 6U, "0.976568", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9765695, 6U, "0.976569", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.765625e-1, 6U, "0.976562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.765625e-2, 6U, "0.097656", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.765625e-3, 6U, "0.009766", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.765625e-4, 6U, "0.000977", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.765625e-5, 6U, "0.000098", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.765625e-10, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.765625e-13, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.765625e-14, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.765625e-15, 6U, "0", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, -9765625.0, 6U, "-9765625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9765695.0, 6U, "-9765695", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9999465.0, 6U, "-9999465", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.999945, 6U, "-9.999945", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, -1.8765625, 6U, "-1.876562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.1765625, 6U, "-0.176563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.2765625, 6U, "-0.276562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.3765625, 6U, "-0.376563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.4765625, 6U, "-0.476562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.5765625, 6U, "-0.576562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.6765625, 6U, "-0.676562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.7765625, 6U, "-0.776563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.8765625, 6U, "-0.876563", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765625, 6U, "-0.976562", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, -2.8165625, 6U, "-2.816562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -2.2653625, 6U, "-2.265363", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -2.3653625, 6U, "-2.365362", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -2.4653625, 6U, "-2.465362", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -2.5653625, 6U, "-2.565362", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -2.6653625, 6U, "-2.665363", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -2.7653625, 6U, "-2.765363", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -2.8653625, 6U, "-2.865362", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -2.9653625, 6U, "-2.965362", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, -5.1656325, 6U, "-5.165633", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -5.2656325, 6U, "-5.265632", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -5.3656325, 6U, "-5.365633", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -5.4656325, 6U, "-5.465632", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -5.5656325, 6U, "-5.565633", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -5.6656325, 6U, "-5.665633", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -5.7656325, 6U, "-5.765632", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -5.8656325, 6U, "-5.865633", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -5.9656325, 6U, "-5.965632", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, -9.765615, 6U, "-9.765615", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765625, 6U, "-9.765625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765635, 6U, "-9.765635", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765645, 6U, "-9.765645", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765655, 6U, "-9.765655", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765665, 6U, "-9.765665", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765675, 6U, "-9.765675", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765685, 6U, "-9.765685", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765695, 6U, "-9.765695", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765615, 6U, "-0.976561", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765625, 6U, "-0.976562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765635, 6U, "-0.976564", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765645, 6U, "-0.976564", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765655, 6U, "-0.976565", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765665, 6U, "-0.976567", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765675, 6U, "-0.976568", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765685, 6U, "-0.976568", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.9765695, 6U, "-0.976569", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765625e-1, 6U, "-0.976562", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765625e-2, 6U, "-0.097656", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765625e-3, 6U, "-0.009766", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765625e-4, 6U, "-0.000977", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -9.765625e-5, 6U, "-0.000098", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.00001844674407370955161500, 6U, "0.000018", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0001844674407370955161500, 6U, "0.000184", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.001844674407370955161500, 6U, "0.001845", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.001844674407370955161500, 6U, "5.001845", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.01844674407370955161500, 6U, "0.018447", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1844674407370955161500, 6U, "0.184467", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.05, 6U, "0.05", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.005, 6U, "0.005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0005, 6U, "0.0005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.00005, 6U, "0.00005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000005, 6U, "0.000005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.55, 6U, "1.55", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0055, 6U, "1.0055", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0059999, 6U, "1.006", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0099999, 6U, "1.01", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.00055, 6U, "0.00055", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.00055, 6U, "1.00055", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.50009, 6U, "0.50009", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000000000050000000005, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0000000000005, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0000000000000000000000000005, 6U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.3125, 6U, "5.3125", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.3, 6U, "5.3", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 5.5, 6U, "5.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.55, 6U, "0.55", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.25, 6U, "0.25", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.75, 6U, "0.75", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.125, 6U, "0.125", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.625, 6U, "0.625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.3125, 6U, "0.3125", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.95367431640625, 6U, "0.953674", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.298023223876953125, 6U, "0.298023", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1490116119384765625, 6U, "0.149012", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.7450580596923828125, 6U, "0.745058", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.37252902984619140625, 6U, "0.372529", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.186264514923095703125, 6U, "0.186265", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 1.12345, 6U, "1.12345", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.953674, 6U, "1.953674", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0953674, 6U, "1.095367", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.00953674, 6U, "1.009537", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.000953674, 6U, "1.000954", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.953674, 6U, "9.953674", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.0953674, 6U, "9.095367", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.00953674, 6U, "9.009537", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.000953674, 6U, "9.000954", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.953674, 6U, "0.953674", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0953674, 6U, "0.095367", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.00953674, 6U, "0.009537", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.000953674, 6U, "0.000954", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.123455, 6U, "0.123455", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1123405, 6U, "0.11234", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1123095, 6U, "0.11231", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.78126, 6U, "0.78126", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.300048828125, 6U, "0.300049", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.111, 6U, "0.111", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.11111, 6U, "0.11111", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1111111111111111, 6U, "0.111111", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1111111111111115, 6U, "0.111111", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.11111111111111159, 6U, "0.111111", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1111111111111116, 6U, "0.111111", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 105.625, 6U, "105.625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 25e20, 6U, "2500000000000000000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.5e21, 6U, "2500000000000000000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 3814697265625.0, 6U, "3814697265625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 381469725.0, 6U, "381469725", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.3814697265625, 6U, "0.38147", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 10.5, 6U, "10.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.3333, 6U, "0.3333", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 4554534.0, 6U, "4554534", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 854534.055, 6U, "854534.055", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 854534.0055, 6U, "854534.0055", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 854534.000055, 6U, "854534.000055", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 854534.0000005, 14U, "854534.00000050000381", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 8.0000005, 6U, "8.000001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 8.000005, 6U, "8.000005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 8.005, 6U, "8.005", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0099999, 6U, "0.01", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0099999, 6U, "1.01", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0999999, 6U, "0.1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.0999999, 6U, "1.1", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 5.55, 1U, "5.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.996, 5U, "9.996", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.996, 4U, "9.996", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.996, 3U, "9.996", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.996, 2U, "10", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 9.996, 1U, "10", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.5, 1U, "0.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.5, 1U, "1.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.5, 1U, "2.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 3.5, 1U, "3.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 4.5, 1U, "4.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.25, 1U, "2.2", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.75, 1U, "2.8", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.05, 1U, "0.1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.15, 1U, "0.1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.25, 1U, "0.2", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.35, 1U, "0.3", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.45, 1U, "0.5", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 2.626, 2U, "2.63", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.66, 2U, "2.66", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.26, 2U, "2.26", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 3.266, 2U, "3.27", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.626, 2U, "2.63", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 2.635, 2U, "2.63", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.636, 2U, "2.64", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.36, 2U, "2.36", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 3.35, 2U, "3.35", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 2.635, 2U, "2.63", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 95.0, 1U, "95", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 95.11, 1U, "95.1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 95.99, 1U, "96", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 95000000.0, 1U, "95000000", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 3.0, 15U, "3", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 3.14, 15U, "3.14", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 140737488355327.953674, 15U, "140737488355327.953125", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 140737488355327.015625, 15U, "140737488355327.015625", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 140737458355327.953674, 15U, "140737458355327.953125", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 140737488355327.953674, 6U, "140737488355327.953125", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.95367431640625, 20U, "0.95367431640625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.298023223876953125, 20U, "0.298023223876953125", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1490116119384765625, 20U, "0.1490116119384765625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.7450580596923828125, 20U, "0.7450580596923828125", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.37252902984619140625, 20U, "0.37252902984619140625", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.186264514923095703125, 20U, "0.18626451492309570312", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.186264514923095703125, 21U, "0.186264514923095703125", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.0078125, 6U, "0.007812", __LINE__);
+}
+
+static void TestDoubleToStringSemiFixed2(QTest &test, StringStream<char> &stream) {
+    RealToStreamEqualSemiFixed(test, stream, 0.5, 6U, "0.5", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 100.0, 6U, "100", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.125, 2U, "0.12", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e+22, 2U, "10000000000000000000000", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -1e-07, 3U, "-0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1.000001, 6U, "1.000001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 123.4500001, 6U, "123.45", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 105709.5, 0U, "105710", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.5, 0U, "0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -16803018333470.0, 4U, "-16803018333470", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 1e-10, 12U, "0.0000000001", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.1, 25U, "0.1000000000000000055511151", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.7, 0U, "1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, -0.7, 0U, "-1", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.9999, 0U, "1", __LINE__);
+
+    RealToStreamEqualSemiFixed(test, stream, 0.0625, 3U, "0.062", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.03125, 4U, "0.0312", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.08431553840637207F, 21U, "0.084315538406372070312", __LINE__);
+}
+
 static void TestFloatToString1(QTest &test, StringStream<char> &stream) {
     RealToStreamEqual(test, stream, -0.0F, 6U, "-0", __LINE__);
     RealToStreamEqual(test, stream, 0.0F, 6U, "0", __LINE__);
@@ -5187,6 +5586,8 @@ static void TestFloatToString4(QTest &test, StringStream<char> &stream) {
     RealToStreamEqual(test, stream, 444444444444444444444.0F, 6U, "4.44444e+20", __LINE__);
     RealToStreamEqual(test, stream, 555555555555555555555.0F, 6U, "5.55556e+20", __LINE__);
     RealToStreamEqual(test, stream, 3668262915145728.0F, 6U, "3.66826e+15", __LINE__);
+    RealToStreamEqual(test, stream, 733652.0F, 6U, "733652", __LINE__);
+    RealToStreamEqual(test, stream, 7336525.0F, 6U, "7.33652e+06", __LINE__);
     RealToStreamEqual(test, stream, 7336525430291456.0F, 6U, "7.33653e+15", __LINE__);
     RealToStreamEqual(test, stream, 7336525830291456.0F, 6U, "7.33653e+15", __LINE__);
     RealToStreamEqual(test, stream, 7336535830291456.0F, 6U, "7.33654e+15", __LINE__);
@@ -5338,249 +5739,37 @@ static void TestFloatToString5(QTest &test, StringStream<char> &stream) {
 #endif
 }
 
-static void TestToHex1(QTest &test, StringStream<char> &stream) {
-    StringView<char> hex;
-    SizeT            length;
+static void TestFloatToString6(QTest &test, StringStream<char> &stream) {
+    RealToStreamEqualFixed(test, stream, 0.100000001F, 10U, "0.1000000015", __LINE__);
+    RealToStreamEqualFixed(test, stream, 2.5F, 0U, "2", __LINE__);
+    RealToStreamEqualFixed(test, stream, 1.5F, 0U, "2", __LINE__);
+    RealToStreamEqualFixed(test, stream, 3.40282347e+38F, 1U, "340282346638528859811704183484516925440.0", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 0.200000003F, 10U, "0.200000003", __LINE__);
+    RealToStreamEqualSemiFixed(test, stream, 100.5F, 3U, "100.5", __LINE__);
 
-    hex = "0";
-    test.IsEqual(Digit::NumberToHexMinimal(nullptr, SizeT8{0}), 0U, __LINE__);
+    RealToStreamEqual(test, stream, 0.100000001F, 9U, "0.100000001", __LINE__);
+    RealToStreamEqual(test, stream, 3.40282347e+38F, 9U, "3.40282347e+38", __LINE__);
+    RealToStreamEqual(test, stream, 1.40129846e-45F, 9U, "1.40129846e-45", __LINE__);
+    RealToStreamEqual(test, stream, 0.300000012F, 6U, "0.3", __LINE__);
+    RealToStreamEqual(test, stream, 16777216.0F, 6U, "1.67772e+07", __LINE__);
+    RealToStreamEqual(test, stream, 1.17549435e-38F, 9U, "1.17549435e-38", __LINE__);
 
-    hex    = "F0";
-    length = Digit::NumberToHexMinimal(stream.Buffer(SizeT{2}), SizeT8{0xF0});
-    test.IsEqual(stream, hex, __LINE__);
+    RealToStreamEqual(test, stream, 850472000.0F, 1U, "9e+08", __LINE__);
+    RealToStreamEqual(test, stream, 9999999980506447872.0F, 10U, "9.999999981e+18", __LINE__);
+    RealToStreamEqual(test, stream, 24691250.0F, 6U, "2.46912e+07", __LINE__);
+    RealToStreamEqual(test, stream, 2.65F, 2U, "2.7", __LINE__);
+    RealToStreamEqual(test, stream, 2.635F, 2U, "2.6", __LINE__);
+    RealToStreamEqual(test, stream, 1.17549435e-38F, 80U,
+                      "1.1754943508222875079687365372222456778186655567720875215087517062784172594547272e-38",
+                      __LINE__);
 
-    hex = "F";
-    stream.SetLength(SizeT{1});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT8{0x0F});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
+    RealToStreamEqual(test, stream, 1.4e-45F, 70U,
+                      "1.401298464324817070923729583289916131280261941876515771757068283889791e-45", __LINE__);
 
-    hex = "FC";
-    stream.SetLength(SizeT{2});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT8{0xFC});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "";
-    stream.SetLength(SizeT{0});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "ABCD";
-    stream.SetLength(SizeT{4});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0xABCD});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "fedc";
-    stream.SetLength(SizeT{4});
-    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT16{0xFEDC});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex    = "xxxc";
-    stream = hex;
-    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT16{0x000C});
-    test.IsEqual(length, SizeT{1}, __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex    = "xxAB";
-    stream = hex;
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0x00AB});
-    test.IsEqual(length, SizeT{2}, __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "AB00";
-    stream.SetLength(SizeT{4});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0xAB00});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex    = "0AB0";
-    stream = hex;
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT16{0x0AB0});
-    test.IsEqual(length, SizeT{3}, __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "00000000";
-    stream.Clear();
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0});
-    test.IsEqual(length, stream.Length(), __LINE__);
-
-    hex    = "000000AB";
-    stream = hex;
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0x000000AB});
-    test.IsEqual(length, SizeT{2}, __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex    = "00FFCDAB";
-    stream = hex;
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0x00FFCDAB});
-    test.IsEqual(length, SizeT{6}, __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "FEDCABCD";
-    stream.SetLength(SizeT{8});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0xFEDCABCD});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "12345678";
-    stream.SetLength(SizeT{8});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0x12345678});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "87654321";
-    stream.SetLength(SizeT{8});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT32{0x87654321});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "0000000000000000";
-    stream.Clear();
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT64{0});
-    test.IsEqual(length, stream.Length(), __LINE__);
-
-    hex = "12345678abcdef01";
-    stream.SetLength(SizeT{16});
-    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT64{0x12345678abcdef01});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "1000000000000001";
-    stream.SetLength(SizeT{16});
-    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT64{0x1000000000000001});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "1000000000000000";
-    stream.SetLength(SizeT{16});
-    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT64{0x1000000000000000});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex    = "0000000000000001";
-    stream = hex;
-    length = Digit::NumberToHexMinimal<true>(stream.Storage(), SizeT64{0x0000000000000001});
-    test.IsEqual(length, SizeT{1}, __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "1234567812345678";
-    stream.SetLength(SizeT{16});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT64{0x1234567812345678});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "8765432187654321";
-    stream.SetLength(SizeT{16});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT64{0x8765432187654321});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "FFFFFFFFFFFFFFFF";
-    stream.SetLength(SizeT{16});
-    length = Digit::NumberToHexMinimal(stream.Storage(), SizeT64{0xFFFFFFFFFFFFFFFF});
-    test.IsEqual(length, stream.Length(), __LINE__);
-    test.IsEqual(stream, hex, __LINE__);
-}
-
-static void TestToHex2(QTest &test, StringStream<char> &stream) {
-    StringView<char> hex;
-
-    hex = "00";
-    stream.SetLength(SizeT{2});
-    Digit::NumberToHex(stream.Storage(), SizeT8{0x00});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "F0";
-    stream.SetLength(SizeT{2});
-    Digit::NumberToHex(stream.Storage(), SizeT8{0xF0});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "0F";
-    stream.SetLength(SizeT{2});
-    Digit::NumberToHex(stream.Storage(), SizeT8{0x0F});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "FC";
-    stream.SetLength(SizeT{2});
-    Digit::NumberToHex(stream.Storage(), SizeT8{0xFC});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "0000";
-    stream.SetLength(SizeT{4});
-    Digit::NumberToHex(stream.Storage(), SizeT16{0});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "ABCD";
-    stream.SetLength(SizeT{4});
-    Digit::NumberToHex(stream.Storage(), SizeT16{0xABCD});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "fedc";
-    stream.SetLength(SizeT{4});
-    Digit::NumberToHex<true>(stream.Storage(), SizeT16{0xFEDC});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "00000000";
-    stream.SetLength(SizeT{8});
-    Digit::NumberToHex(stream.Storage(), SizeT32{0});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "FEDCABCD";
-    stream.SetLength(SizeT{8});
-    Digit::NumberToHex(stream.Storage(), SizeT32{0xFEDCABCD});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "12345678";
-    stream.SetLength(SizeT{8});
-    Digit::NumberToHex(stream.Storage(), SizeT32{0x12345678});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "87654321";
-    stream.SetLength(SizeT{8});
-    Digit::NumberToHex(stream.Storage(), SizeT32{0x87654321});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "0000000000000000";
-    stream.SetLength(SizeT{16});
-    Digit::NumberToHex(stream.Storage(), SizeT64{0});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "12345678abcdef01";
-    stream.SetLength(SizeT{16});
-    Digit::NumberToHex<true>(stream.Storage(), SizeT64{0x12345678abcdef01});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "1234567812345678";
-    stream.SetLength(SizeT{16});
-    Digit::NumberToHex(stream.Storage(), SizeT64{0x1234567812345678});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "8765432187654321";
-    stream.SetLength(SizeT{16});
-    Digit::NumberToHex(stream.Storage(), SizeT64{0x8765432187654321});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex = "FFFFFFFFFFFFFFFF";
-    stream.SetLength(SizeT{16});
-    Digit::NumberToHex(stream.Storage(), SizeT64{0xFFFFFFFFFFFFFFFF});
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex                   = "46464646464646464646464646464646";
-    StringView<char> text = "FFFFFFFFFFFFFFFF";
-    stream.Clear();
-    Digit::ToHex(stream.Buffer(text.Length() * 2U), reinterpret_cast<const SizeT8 *>(text.First()), text.Length());
-    test.IsEqual(stream, hex, __LINE__);
-
-    hex =
-        "436F6E73656374657475722061646970697363696E6720656C697420717569737175652066617563696275732065782073617069656E207669746165";
-    text = "Consectetur adipiscing elit quisque faucibus ex sapien vitae";
-    stream.Clear();
-    Digit::ToHex(stream.Buffer(text.Length() * 2U), reinterpret_cast<const SizeT8 *>(text.First()), text.Length());
-    test.IsEqual(stream, hex, __LINE__);
+    RealToStreamEqual(test, stream, 1.4e-45F, 100U,
+                      "1.401298464324817070923729583289916131280261941876515771757068283889791082685860"
+                      "601486638188362121582e-45",
+                      __LINE__);
 }
 
 static void TestStringToNumber9(QTest &test) {
@@ -5650,6 +5839,223 @@ static void TestStringToNumber9(QTest &test) {
     test.IsEqual(number_double, 9007199254740993e1, __LINE__);
 }
 
+static void TestStringToNumber10(QTest &test) {
+    double      number_double = 0;
+    const char *str;
+    bool        valid;
+
+    str   = "5e22";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 5e+22, __LINE__);
+
+    str   = "2.2250738585072011e-308";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 2.225073858507201e-308, __LINE__);
+
+    str   = "2.2250738585072012e-308";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 2.2250738585072014e-308, __LINE__);
+
+    str   = "2.2250738585072014e-308";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 2.2250738585072014e-308, __LINE__);
+
+    str   = "4.9406564584124654e-324";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 5e-324, __LINE__);
+
+    str   = "2.4703282292062328e-324";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 5e-324, __LINE__);
+
+    str   = "1.7976931348623157e308";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 1.7976931348623157e+308, __LINE__);
+
+    str   = "1.7976931348623158e308";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 1.7976931348623157e+308, __LINE__);
+
+    str   = "0.1000000000000000055511151231257827021181583404541015625";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 0.1, __LINE__);
+
+    str   = "1.00000000000000011102230246251565404236316680908203125";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 1.0, __LINE__);
+
+    str   = "1.00000000000000011102230246251565404236316680908203126";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 1.0000000000000002, __LINE__);
+
+    str   = "9007199254740993.0";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 9007199254740992.0, __LINE__);
+
+    str   = "9007199254740995.0";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 9007199254740996.0, __LINE__);
+
+    str   = "4.4501477170144023e-308";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 4.4501477170144023e-308, __LINE__);
+
+    str   = "6.905089669286049e-24";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 6.905089669286049e-24, __LINE__);
+
+    str   = "38079723354844568e-215";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 3.807972335484457e-199, __LINE__);
+
+    str   = "4559369022e-202";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 4.559369022e-193, __LINE__);
+
+    str   = "1e-276";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 1e-276, __LINE__);
+
+    str   = "100453e16";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 1.00453e+21, __LINE__);
+
+    str   = "184467440737095516155e-10";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 18446744073.709553, __LINE__);
+
+    str   = "18446744073709551615.5";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 1.8446744073709552e+19, __LINE__);
+
+    str   = "123456789012345678901234567890e-30";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 0.12345678901234568, __LINE__);
+
+    str   = "0.000000000000000000000000000000000000000001234567890123456789012345";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 1.2345678901234568e-42, __LINE__);
+
+    str   = "-7.2057594037927933e16";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, -7.205759403792794e+16, __LINE__);
+
+    str   = "3.518437208883201171875e13";
+    valid = StringToNumber(test, number_double, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_double, 35184372088832.016, __LINE__);
+}
+
+static void TestStringToNumber11(QTest &test) {
+    float       number_float = 0;
+    const char *str;
+    bool        valid;
+
+    str   = "1.21483759E+38";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 1.21483764e+38F, __LINE__);
+
+    str   = "3.4028235e38";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 3.40282347e+38F, __LINE__);
+
+    str   = "2.9079981842392076E+38";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 2.90799818e+38F, __LINE__);
+
+    str   = "16777217.0";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 16777216.0F, __LINE__);
+
+    str   = "16777219.0";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 16777220.0F, __LINE__);
+
+    str   = "1.00000017881393432617187499";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 1.00000012F, __LINE__);
+
+    str   = "1.000000059604644775390625";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 1.0F, __LINE__);
+
+    str   = "1.000000059604644775390626";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 1.00000012F, __LINE__);
+
+    str   = "1.4e-45";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 1.40129846e-45F, __LINE__);
+
+    str   = "1.1754943e-38";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 1.17549435e-38F, __LINE__);
+
+    str   = "7.0064923216240854e-46";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 1.40129846e-45F, __LINE__);
+
+    str   = "3.14159265358979323846";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 3.14159274F, __LINE__);
+
+    str   = "0.1";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 0.100000001F, __LINE__);
+
+    str   = "8.589973e9";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 8.5899735e+09F, __LINE__);
+
+    str   = "4.7019774e-38";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 4.7019774e-38F, __LINE__);
+
+    str   = "1e10";
+    valid = StringToNumber(test, number_float, str);
+    test.IsTrue(valid, __LINE__);
+    test.IsEqual(number_float, 1e+10F, __LINE__);
+}
+
 static int RunDigitTests() {
     QTest test{"Digit.hpp", __FILE__};
 
@@ -5665,11 +6071,16 @@ static int RunDigitTests() {
     test.Test("StringToNumber Test 7", TestStringToNumber7);
     test.Test("StringToNumber Test 8", TestStringToNumber8);
     test.Test("StringToNumber Test 9", TestStringToNumber9);
+    test.Test("StringToNumber Test 10", TestStringToNumber10);
+    test.Test("StringToNumber Test 11", TestStringToNumber11);
 
     test.Test("HexStringToNumber Test 1", TestHexStringToNumber1);
     test.Test("HexStringToNumber Test 2", TestHexStringToNumber2);
 
     StringStream<char> stream{512};
+
+    test.Test("ToHex Test 1", TestToHex1, false, stream);
+    test.Test("ToHex Test 2", TestToHex2, false, stream);
 
     test.Test("IntToString Test 1", TestIntToString1, false, stream);
 
@@ -5682,18 +6093,20 @@ static int RunDigitTests() {
     test.Test("DoubleToString Test 7", TestDoubleToString7, false, stream);
     test.Test("DoubleToString Test 8", TestDoubleToString8, false, stream);
     test.Test("DoubleToString Test 9", TestDoubleToString9, false, stream);
+    test.Test("DoubleToString Test 10", TestDoubleToString10, false, stream);
 
-    test.Test("DoubleToStringSemiFixed Test 3", TestDoubleToStringSemiFixed, false, stream);
-    test.Test("DoubleToStringFixed Test 3", TestDoubleToStringFixed, false, stream);
+    test.Test("DoubleToStringFixed Test 1", TestDoubleToStringFixed1, false, stream);
+    test.Test("DoubleToStringFixed Test 2", TestDoubleToStringFixed2, false, stream);
+
+    test.Test("DoubleToStringSemiFixed Test 1", TestDoubleToStringSemiFixed1, false, stream);
+    test.Test("DoubleToStringSemiFixed Test 2", TestDoubleToStringSemiFixed2, false, stream);
 
     test.Test("FloatToString Test 1", TestFloatToString1, false, stream);
     test.Test("FloatToString Test 2", TestFloatToString2, false, stream);
     test.Test("FloatToString Test 3", TestFloatToString3, false, stream);
     test.Test("FloatToString Test 4", TestFloatToString4, false, stream);
     test.Test("FloatToString Test 5", TestFloatToString5, false, stream);
-
-    test.Test("ToHex Test 1", TestToHex1, false, stream);
-    test.Test("ToHex Test 2", TestToHex2, false, stream);
+    test.Test("FloatToString Test 6", TestFloatToString6, false, stream);
 
     stream.Reset();
 

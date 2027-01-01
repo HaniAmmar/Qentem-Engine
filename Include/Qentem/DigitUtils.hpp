@@ -282,8 +282,8 @@ struct RealNumberInfo<BFloatT16, 2U> {
 // float16_t, _Float16
 template <typename Number_T>
 struct RealNumberInfo<Number_T, 2U> {
-    static constexpr SizeT32 MaxExponent            = 4U;
-    static constexpr SizeT32 MaxNegativeExponent    = 5U;
+    static constexpr SizeT32 MaxExponent            = 5U;
+    static constexpr SizeT32 MaxNegativeExponent    = 8U;
     static constexpr SizeT32 Bias                   = 15U;
     static constexpr SizeT32 ExponentSize           = 5U;
     static constexpr SizeT32 MantissaSize           = 10U;
@@ -298,8 +298,8 @@ struct RealNumberInfo<Number_T, 2U> {
 // float32
 template <typename Number_T>
 struct RealNumberInfo<Number_T, 4U> {
-    static constexpr SizeT32 MaxExponent            = 38U;
-    static constexpr SizeT32 MaxNegativeExponent    = 38U;
+    static constexpr SizeT32 MaxExponent            = 39U;
+    static constexpr SizeT32 MaxNegativeExponent    = 45U;
     static constexpr SizeT32 Bias                   = 127U;
     static constexpr SizeT32 ExponentSize           = 8U;
     static constexpr SizeT32 MantissaSize           = 23U;

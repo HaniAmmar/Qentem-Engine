@@ -616,11 +616,11 @@ struct Digit {
         }
     }
 
-    template <typename Stream_T, typename Number_T>
-    QENTEM_INLINE static void InsertZeros(Stream_T &stream, const Number_T length) {
-        using Char_T            = typename Stream_T::CharType;
-        constexpr Number_T size = sizeof(Char_T);
-        stream.Write(DigitUtils::DigitString<Char_T, size>::Zeros, length);
+    template <typename Stream_T>
+    QENTEM_INLINE static void InsertZeros(Stream_T &stream, const SizeT length) {
+        using Char_T = typename Stream_T::CharType;
+
+        stream.Write(DigitUtils::DigitString<Char_T, sizeof(Char_T)>::Zeros, length);
     }
 
     template <typename Stream_T, typename BigInt_T>
@@ -858,16 +858,23 @@ struct Digit {
                 }
                 ///////////////////////////////////////////////////////////
                 if (number.Natural != 0) {
-                    const SizeT32 e_p10_power =
-                        (SizeT32(tmp_offset - start_offset) - SizeT32(!fraction_only && has_dot));
+                    const SizeT32 e_p10_power = (static_cast<SizeT32>(tmp_offset - start_offset) -
+                                                 static_cast<SizeT32>(!fraction_only && has_dot));
 
                     const SizeT32 e_n10_power =
-                        (fraction_only ? (e_p10_power + (SizeT32(start_offset - dot_offset) - 1U))
-                                       : (has_dot ? (SizeT32(offset - dot_offset) - 1U) : 0));
+                        (fraction_only ? (e_p10_power + (static_cast<SizeT32>(start_offset - dot_offset) - 1U))
+                                       : (has_dot ? (static_cast<SizeT32>(offset - dot_offset) - 1U) : 0));
 
                     SizeT32 exponent        = 0;
                     bool    is_negative_exp = false;
+                    bool    dropped_nonzero = false; // A non-zero digit was left out of number.Natural.
                     bool    keep_going      = (offset < end_offset);
+                    ///////////////////////////////////////////////////////////
+                    // Every significant digit is kept, so the scaling below is exact. A double needs at most 768.
+                    constexpr SizeT32 max_extra = ((sizeof(Number_T) == 8U) ? 780U : 108U);
+                    SizeT32           extra     = 0; // Digits appended to b_int after number.Natural.
+
+                    BigInt<SystemLong, ((sizeof(Number_T) == 8U) ? 2880U : 576U)> b_int{number.Natural};
                     ///////////////////////////////////////////////////////////
                     tmp_offset   = dot_offset;
                     start_offset = offset;
@@ -876,6 +883,14 @@ struct Digit {
                         digit = content[offset];
 
                         if ((digit >= DigitUtils::DigitChar::Zero) && (digit <= DigitUtils::DigitChar::Nine)) {
+                            if (extra < max_extra) {
+                                b_int *= SystemLong{10};
+                                b_int += SystemLong(digit - DigitUtils::DigitChar::Zero);
+                                ++extra;
+                            } else {
+                                dropped_nonzero = (dropped_nonzero || (digit != DigitUtils::DigitChar::Zero));
+                            }
+
                             ++offset;
                             keep_going = (offset < end_offset);
                             continue;
@@ -917,13 +932,17 @@ struct Digit {
 
                     if (!fraction_only && (start_offset != offset)) {
                         if (!has_dot) {
-                            e_extra_p10_power =
-                                SizeT32((exp_offset == 0) ? (offset - start_offset) : (exp_offset - start_offset));
+                            e_extra_p10_power = static_cast<SizeT32>((exp_offset == 0) ? (offset - start_offset)
+                                                                                       : (exp_offset - start_offset));
                         } else if (dot_offset != tmp_offset) {
-                            e_extra_p10_power = SizeT32(dot_offset - start_offset);
+                            e_extra_p10_power = static_cast<SizeT32>(dot_offset - start_offset);
                         }
 
                         if (!is_negative_exp) {
+                            if (e_extra_p10_power > (~SizeT32{0} - exponent)) {
+                                return QNumberType::NotANumber;
+                            }
+
                             exponent += e_extra_p10_power;
                         } else if (exponent <= e_extra_p10_power) {
                             exponent        = (e_extra_p10_power - exponent);
@@ -934,6 +953,10 @@ struct Digit {
                     }
                     ///////////////////////////////////////
                     if (is_negative_exp) {
+                        if (e_n10_power > (~SizeT32{0} - exponent)) {
+                            return QNumberType::NotANumber;
+                        }
+
                         exponent += e_n10_power;
                     } else if (exponent >= e_n10_power) {
                         exponent -= e_n10_power;
@@ -944,17 +967,23 @@ struct Digit {
 
                     if ((is_negative_exp && (exponent > e_p10_power) &&
                          ((exponent - e_p10_power) > RealNumberInfo::MaxNegativeExponent)) ||
-                        (!is_negative_exp && ((exponent + e_p10_power) > RealNumberInfo::MaxExponent))) {
+                        (!is_negative_exp && ((exponent > RealNumberInfo::MaxExponent) ||
+                                              (e_p10_power > (RealNumberInfo::MaxExponent - exponent))))) {
                         return QNumberType::NotANumber;
                     }
 
                     //////////////////////////////////////////////////////////////
-                    BigInt<SystemLong, 256U> b_int{number.Natural};
-                    //////////////////////////////////////////////////////////////
-                    if (is_negative_exp) {
-                        powerOfNegativeTen<RealNumberInfo>(number.Natural, exponent, b_int);
+                    // Each appended digit lowers the power of ten by one.
+                    SizeT32I power =
+                        (is_negative_exp ? -static_cast<SizeT32I>(exponent) : static_cast<SizeT32I>(exponent));
+                    power -= static_cast<SizeT32I>(extra);
+
+                    if (power < 0) {
+                        powerOfNegativeTen<RealNumberInfo>(number.Natural, static_cast<SizeT32>(-power), b_int,
+                                                           dropped_nonzero);
                     } else {
-                        powerOfPositiveTen<RealNumberInfo>(number.Natural, exponent, b_int);
+                        powerOfPositiveTen<RealNumberInfo>(number.Natural, static_cast<SizeT32>(power), b_int,
+                                                           dropped_nonzero);
                     }
                 }
                 ///////////////////////////////////////
@@ -970,145 +999,100 @@ struct Digit {
     }
     /////////////////////////////////////////
     template <typename RealNumberInfo_T, typename Number_T, typename BigInt_T>
-    static void powerOfNegativeTen(Number_T &number, SizeT32 exponent, BigInt_T &b_int) noexcept {
+    static void powerOfNegativeTen(Number_T &number, const SizeT32 exponent, BigInt_T &b_int, bool sticky) noexcept {
         using DigitConst = DigitUtils::DigitConst<sizeof(SystemLong)>;
-        //////////////////////////////////////////////////////////////
-        SizeT32 shifted{exponent};
-        //////////////////////////////////////////////////////////////
-        if constexpr (sizeof(SystemLong) >= sizeof(Number_T)) {
-            shifted += DigitConst::MaxShift;
-            b_int <<= DigitConst::MaxShift;
-        } else {
-            shifted += DigitConst::MaxShift + 32U; // Makeup for precision loss
-            b_int <<= DigitConst::MaxShift + 32U;
-        }
-        //////////////////////////////////////////////////////////////
-        if constexpr (sizeof(SystemLong) >= sizeof(Number_T)) {
-            while (exponent >= DigitConst::MaxPowerOfFive) {
-                // 2**126 = 85070591730234615865843651857942052864
-                // 5**27 = 7450580596923828125 (MaxPowerOfFive)
-                // 2**126 / 5**27 = 11417981541647679048.4
-                // 126-64=62; See 2**126 and 64 shift
 
-                b_int *= DigitConst::PowerOfOneOverFive[DigitConst::MaxPowerOfFive];
-                b_int >>= DigitConst::MaxShift;
-                shifted += DigitConst::PowerOfOneOverFiveShift[DigitConst::MaxPowerOfFive];
-                exponent -= DigitConst::MaxPowerOfFive;
-            }
+        // Keep the quotient's leading bit at or above the guard-bit position.
+        // 2.322 is a conservative upper bound for log2(5).
+        constexpr SizeT32 target_top_bit = (RealNumberInfo_T::MantissaSize + 1U);
+        const SizeT32     power5_bits    = ((exponent * 2322U + 999U) / 1000U);
+        const SizeT32     needed         = (power5_bits + target_top_bit);
+        const SizeT32     bits           = b_int.FindLastBit();
+        const SizeT32     shift          = ((needed > bits) ? (needed - bits) : 0U);
+        SizeT32           times          = exponent;
 
-            if (exponent != 0) {
-                b_int *= DigitConst::PowerOfOneOverFive[exponent];
-                b_int >>= DigitConst::MaxShift;
-                shifted += DigitConst::PowerOfOneOverFiveShift[exponent];
-            }
-        } else {
-            while (exponent >= DigitConst::MaxPowerOfFive) {
-                b_int <<= DigitConst::MaxShift;
-                b_int /= DigitConst::PowerOfFive[DigitConst::MaxPowerOfFive];
-                shifted += DigitConst::MaxShift;
-                exponent -= DigitConst::MaxPowerOfFive;
-            }
+        b_int <<= shift;
 
-            if (exponent != 0) {
-                b_int <<= DigitConst::MaxShift;
-                b_int /= DigitConst::PowerOfFive[exponent];
-                shifted += DigitConst::MaxShift;
-            }
-        }
-        //////////////////////////////////////////////////////////////
-        SizeT32       exp = RealNumberInfo_T::Bias;
-        const SizeT32 bit = b_int.FindLastBit();
-        // if (bit <= RealNumberInfo_T::MantissaSize) {
-        //     number = Number_T(b_int);
-        //     number <<= ((RealNumberInfo_T::MantissaSize + 1U) - bit);
-        // } else {
-        b_int >>= (bit - (RealNumberInfo_T::MantissaSize + 1U));
-        number = Number_T(b_int);
-        // }
-        //////////////////////////////////////////////////////////////
-        if (shifted <= bit) {
-            shifted = (bit - shifted);
-            exp += shifted;
-
-            number += (number & Number_T{1});
-            number >>= 1U;
-            exp += static_cast<SizeT32>(number > RealNumberInfo_T::MantissaWithLeadingBit);
-        } else {
-            shifted -= bit;
-
-            if (exp > shifted) {
-                exp -= shifted;
-                number += (number & Number_T{1});
-                number >>= 1U;
-                exp += static_cast<SizeT32>(number > RealNumberInfo_T::MantissaWithLeadingBit);
-            } else {
-                shifted -= exp;
-                ++shifted;
-                number >>= shifted;
-                number += (number & Number_T{1});
-                number >>= 1U;
-                exp = static_cast<SizeT32>(number > RealNumberInfo_T::MantissaMask);
-            }
+        while (times >= DigitConst::MaxPowerOfFive) {
+            sticky |= (b_int.Divide(DigitConst::PowerOfFive[DigitConst::MaxPowerOfFive]) != 0);
+            times -= DigitConst::MaxPowerOfFive;
         }
 
-        number &= RealNumberInfo_T::MantissaMask;
-        number |= (static_cast<Number_T>(exp) << RealNumberInfo_T::MantissaSize);
+        if (times != 0U) {
+            sticky |= (b_int.Divide(DigitConst::PowerOfFive[times]) != 0);
+        }
+
+        const SizeT32I binary_exponent = -(static_cast<SizeT32I>(exponent) + static_cast<SizeT32I>(shift));
+        roundToReal<RealNumberInfo_T>(number, b_int, binary_exponent, sticky);
     }
     /////////////////////////////////////////
     template <typename RealNumberInfo_T, typename Number_T, typename BigInt_T>
-    static void powerOfPositiveTen(Number_T &number, SizeT32 exponent, BigInt_T &b_int) noexcept {
+    static void powerOfPositiveTen(Number_T &number, const SizeT32 exponent, BigInt_T &b_int,
+                                   const bool sticky) noexcept {
         using DigitConst = DigitUtils::DigitConst<sizeof(SystemLong)>;
-        //////////////////////////////////////////////////////////////
-        constexpr SizeT32 b_int_limit{2U};
-        SizeT32           shifted{exponent};
-        //////////////////////////////////////////////////////////////
-        while (exponent >= DigitConst::MaxPowerOfFive) {
-            b_int *= DigitConst::PowerOfFive[DigitConst::MaxPowerOfFive];
 
-            if (b_int.Index() > b_int_limit) {
-                b_int >>= DigitConst::MaxShift;
-                shifted += DigitConst::MaxShift;
+        SizeT32 times = exponent;
+
+        while (times >= DigitConst::MaxPowerOfFive) {
+            b_int *= DigitConst::PowerOfFive[DigitConst::MaxPowerOfFive];
+            times -= DigitConst::MaxPowerOfFive;
+        }
+
+        if (times != 0U) {
+            b_int *= DigitConst::PowerOfFive[times];
+        }
+
+        roundToReal<RealNumberInfo_T>(number, b_int, static_cast<SizeT32I>(exponent), sticky);
+    }
+    /////////////////////////////////////////
+    // The value is b_int * 2^binary_exponent. Rounds to nearest, ties to even.
+    template <typename RealNumberInfo_T, typename Number_T, typename BigInt_T>
+    static void roundToReal(Number_T &number, BigInt_T &b_int, SizeT32I binary_exponent, bool sticky) noexcept {
+        constexpr SizeT32  mantissa_size = RealNumberInfo_T::MantissaSize;
+        constexpr SizeT32I max_exponent  = SizeT32I(RealNumberInfo_T::ExponentMask >> mantissa_size);
+
+        SizeT32 bit = b_int.FindLastBit();
+
+        if (bit <= mantissa_size) {
+            const SizeT32 shift = ((mantissa_size + 1U) - bit);
+            b_int <<= shift;
+            bit += shift;
+            binary_exponent -= static_cast<SizeT32I>(shift);
+        }
+
+        SizeT32  discarded = (bit - (mantissa_size + 1U)); // Keeps the mantissa and one guard bit.
+        SizeT32I exp = (static_cast<SizeT32I>(bit) + binary_exponent + static_cast<SizeT32I>(RealNumberInfo_T::Bias));
+
+        if (exp <= 0) {
+            discarded += static_cast<SizeT32>(1 - exp); // Subnormal: fewer bits survive.
+            exp = 0;
+        }
+
+        number = 0;
+
+        if (discarded <= bit) {
+            if (discarded != 0U) {
+                sticky |= (b_int.FindFirstBit() < discarded);
             }
 
-            exponent -= DigitConst::MaxPowerOfFive;
+            b_int >>= discarded;
+
+            const Number_T with_guard  = Number_T(b_int);
+            number                     = static_cast<Number_T>(with_guard >> 1U);
+            const bool guard           = ((with_guard & Number_T{1}) != 0U);
+            const bool retained_is_odd = ((number & Number_T{1}) != 0U);
+
+            if (guard && (sticky || retained_is_odd)) {
+                ++number;
+            }
         }
 
-        if (exponent != 0) {
-            b_int *= DigitConst::PowerOfFive[exponent];
+        if (exp >= max_exponent) {
+            number = static_cast<Number_T>(RealNumberInfo_T::ExponentMask); // Infinity.
+        } else if (exp > 0) {
+            // number still holds the leading bit, which adds the missing one (or two) to the exponent.
+            number += static_cast<Number_T>(static_cast<Number_T>(exp - 1) << mantissa_size);
         }
-        //////////////////////////////////////////////////////////////
-        const SizeT32 bit = b_int.FindLastBit();
-
-        if (bit <= RealNumberInfo_T::MantissaSize) {
-            number = Number_T(b_int);
-            number <<= (RealNumberInfo_T::MantissaSize - bit);
-        } else {
-            const SizeT32 discarded_bit_count = (bit - (RealNumberInfo_T::MantissaSize + 1U));
-            const bool has_sticky_bit = ((discarded_bit_count != 0U) && (b_int.FindFirstBit() < discarded_bit_count));
-
-            b_int >>= discarded_bit_count;
-
-            const Number_T significand_with_guard = Number_T(b_int);
-            const Number_T significand            = (significand_with_guard >> 1U);
-            const Number_T guard_bit              = (significand_with_guard & Number_T{1});
-            const Number_T retained_lsb           = (significand & Number_T{1});
-
-            // Round to nearest, ties to even: increment when the guard bit is set and either the retained LSB or sticky
-            // bit is set.
-            const Number_T round_up = (guard_bit & (retained_lsb | static_cast<Number_T>(has_sticky_bit)));
-
-            number = (significand + round_up);
-
-            shifted += static_cast<SizeT32>(number > RealNumberInfo_T::MantissaWithLeadingBit);
-        }
-        //////////////////////////////////////////////////////////////
-        Number_T exp = RealNumberInfo_T::Bias;
-        exp += bit;
-        exp += shifted;
-        exp <<= RealNumberInfo_T::MantissaSize;
-        number &= RealNumberInfo_T::MantissaMask;
-
-        number |= exp;
     }
     /////////////////////////////////////////
     template <typename Char_T>
@@ -1145,8 +1129,13 @@ struct Digit {
                         const Char_T digit = content[offset];
 
                         if ((digit >= DigitUtils::DigitChar::Zero) && (digit <= DigitUtils::DigitChar::Nine)) {
-                            exponent *= SizeT32{10};
-                            exponent += SizeT32(digit - DigitUtils::DigitChar::Zero);
+                            const SizeT32 value = SizeT32(digit - DigitUtils::DigitChar::Zero);
+
+                            if (exponent > ((~SizeT32{0} - value) / SizeT32{10})) {
+                                return false;
+                            }
+
+                            exponent = (exponent * SizeT32{10}) + value;
                             ++offset;
                             continue;
                         }
@@ -1167,8 +1156,8 @@ struct Digit {
         constexpr SizeT32 number_size = sizeof(Number_T);
 
         using Info_T = DigitUtils::RealNumberInfo<Float_T, number_size>;
-        // 4.9406564584124654e-324 needs about 1216 bits to store all its digits.
-        using BigIntSys  = BigInt<SystemLong, ((Info_T::Bias + 1U) + (number_size * 8U * 3U))>;
+        // Exact digits of the tiniest values: about 2550 bits (double), 370 (float).
+        using BigIntSys  = BigInt<SystemLong, ((number_size == 8U) ? 2560U : 384U)>;
         using DigitConst = DigitUtils::DigitConst<BigIntSys::ByteWidth()>;
 
         const Number_T bias = (number & Info_T::ExponentMask);
@@ -1186,35 +1175,40 @@ struct Digit {
                 BigIntSys b_int{mantissa};
                 /////////////////////////////////////
                 const SizeT32 first_shift      = Platform::FindFirstBit(mantissa);
-                const int     exponent         = (int)((bias >> Info_T::MantissaSize) - Info_T::Bias);
+                const int     exponent         = static_cast<int>((bias >> Info_T::MantissaSize) - Info_T::Bias);
                 const bool    is_positive_exp  = (exponent >= 0);
-                const SizeT32 positive_exp     = SizeT32(is_positive_exp ? exponent : -exponent);
+                const SizeT32 positive_exp     = static_cast<SizeT32>(is_positive_exp ? exponent : -exponent);
                 const SizeT32 first_bit        = (Info_T::MantissaSize - first_shift);
-                const SizeT32 exp_actual_value = (positive_exp + ((bias == 0) * first_bit));
+                const SizeT32 exp_actual_value = (positive_exp + (static_cast<SizeT32>(bias == 0) * first_bit));
                 const SizeT32 digits           = (((exp_actual_value * 30103U) / 100000) + 1U);
                 SizeT32       fraction_length  = 0;
+                SizeT32       dropped          = 0;
                 const bool    fixed =
                     ((format_info.Type == RealFormatType::SemiFixed) | (format_info.Type == RealFormatType::Fixed));
-                const bool extra_digits = ((digits > format_info.Precision) & !fixed);
-                const bool big_offset   = (positive_exp >= first_bit);
-                const bool no_fraction  = (is_positive_exp & (big_offset | extra_digits));
-                bool       round_up     = false;
+                const SizeT32 precision    = ((fixed || format_info.Precision != 0U) ? format_info.Precision : 1U);
+                const bool    extra_digits = ((digits > (precision + 1U)) & !fixed);
+                const bool    big_offset   = (positive_exp >= first_bit);
+                const bool    no_fraction  = (is_positive_exp & (big_offset | extra_digits));
+                bool          sticky       = false;
+
                 /////////////////////////////////////
                 if (no_fraction) {
-                    const SizeT32 drop    = (SizeT32(extra_digits) * (digits - (format_info.Precision + 1U)));
-                    const SizeT32 m_shift = (Info_T::MantissaSize + drop);
+                    dropped = (static_cast<SizeT32>(extra_digits) * (digits - (precision + 1U)));
 
-                    const int diff = (int(positive_exp) - int(m_shift));
+                    const SizeT32  m_shift = (Info_T::MantissaSize + dropped);
+                    const SizeT32I diff    = (static_cast<SizeT32I>(positive_exp) - static_cast<SizeT32I>(m_shift));
 
                     if (diff > 0) {
-                        b_int <<= SizeT32(diff);
+                        b_int <<= static_cast<SizeT32>(diff);
                     } else if (diff < 0) {
-                        b_int >>= SizeT32(-diff);
+                        const SizeT32 shift = (0U - static_cast<SizeT32>(diff));
+                        b_int >>= shift;
                     }
 
-                    if (drop != 0) {
-                        round_up = true;
-                        bigIntDropDigits(b_int, drop, format_info.Precision);
+                    if (dropped != 0U) {
+                        sticky = hasDecimalSticky(mantissa, dropped);
+
+                        bigIntDropDigits(b_int, dropped, precision);
                     }
                 } else {
                     SizeT32 shift   = 0;
@@ -1223,14 +1217,14 @@ struct Digit {
 
                     if (is_positive_exp) {
                         fraction_length -= positive_exp;
-                        needed = format_info.Precision;
+                        needed = precision;
 
                         if (!fixed) {
                             needed -= digits;
                         }
                     } else {
                         fraction_length += positive_exp;
-                        needed = (digits + format_info.Precision);
+                        needed = (digits + precision);
                     }
 
                     ++needed; // For rounding.
@@ -1238,7 +1232,7 @@ struct Digit {
                     if (fraction_length > needed) {
                         shift           = (fraction_length - needed);
                         fraction_length = needed;
-                        round_up        = true;
+                        sticky          = true;
                     }
 
                     b_int >>= first_shift;
@@ -1259,8 +1253,8 @@ struct Digit {
                         the internal floating-point width, dramatically improving speed when formatting numbers to short
                         or moderate precision.
                         */
-                        const SizeT32 max_index = (format_info.Precision < Info_T::MaxCut)
-                                                      ? ((format_info.Precision / DigitConst::MaxPowerOfTen) + 3U)
+                        const SizeT32 max_index = (precision < Info_T::MaxCut)
+                                                      ? ((precision / DigitConst::MaxPowerOfTen) + 3U)
                                                       : b_int.MaxIndex();
 
                         do {
@@ -1287,20 +1281,18 @@ struct Digit {
 
                 switch (format_info.Type) {
                     case RealFormatType::Default: {
-                        formatStringNumberDefault(stream, start_at, format_info.Precision, digits, fraction_length,
-                                                  is_positive_exp, round_up);
+                        formatStringNumberDefault(stream, start_at, precision, fraction_length, dropped,
+                                                  is_positive_exp, sticky);
                         break;
                     }
 
                     case RealFormatType::Fixed: {
-                        formatStringNumberFixed<true>(stream, start_at, format_info.Precision, digits, fraction_length,
-                                                      round_up);
+                        formatStringNumberFixed<true>(stream, start_at, precision, fraction_length, dropped, sticky);
                         break;
                     }
 
                     case RealFormatType::SemiFixed: {
-                        formatStringNumberFixed<false>(stream, start_at, format_info.Precision, digits, fraction_length,
-                                                       round_up);
+                        formatStringNumberFixed<false>(stream, start_at, precision, fraction_length, dropped, sticky);
                         break;
                     }
 
@@ -1311,9 +1303,9 @@ struct Digit {
             } else {
                 stream.Write(DigitUtils::DigitChar::Zero);
 
-                if (format_info.Type == RealFormatType::Fixed) {
+                if ((format_info.Type == RealFormatType::Fixed) && (format_info.Precision != 0)) {
                     stream.Write(DigitUtils::DigitChar::Dot);
-                    insertZerosLarge(stream, format_info.Precision);
+                    insertZerosLarge(stream, static_cast<SizeT>(format_info.Precision));
                 }
             }
         } else {
@@ -1333,12 +1325,52 @@ struct Digit {
         }
     }
 
+    template <typename BigInt_T>
+    QENTEM_INLINE static void bigIntDropDigits(BigInt_T &b_int, SizeT32 drop, SizeT32 precision) noexcept {
+        using DigitConst = DigitUtils::DigitConst<BigInt_T::ByteWidth()>;
+
+        if (precision < DigitConst::MaxPowerOfTen) {
+            while (drop >= DigitConst::MaxPowerOfFive) {
+                b_int *= DigitConst::PowerOfOneOverFive[DigitConst::MaxPowerOfFive];
+                b_int >>= (DigitConst::PowerOfOneOverFiveShift[DigitConst::MaxPowerOfFive] + BigInt_T::BitWidth());
+                drop -= DigitConst::MaxPowerOfFive;
+            }
+        }
+
+        while (drop >= DigitConst::MaxPowerOfFive) {
+            b_int.Divide(DigitConst::PowerOfFive[DigitConst::MaxPowerOfFive]);
+            drop -= DigitConst::MaxPowerOfFive;
+        }
+
+        if (drop != 0) {
+            b_int.Divide(DigitConst::PowerOfFive[drop]);
+        }
+    }
+
+    template <typename Number_T>
+    QENTEM_INLINE static bool hasDecimalSticky(Number_T mantissa, SizeT32 drop) noexcept {
+        constexpr Number_T FIVE = Number_T{5};
+
+        while (drop != 0U) {
+            const Number_T quotient = (mantissa / FIVE);
+
+            if ((mantissa - (quotient * FIVE)) != 0U) {
+                return true;
+            }
+
+            mantissa = quotient;
+            --drop;
+        }
+
+        return false;
+    }
+
     template <typename Stream_T>
-    static void insertPowerOfTen(Stream_T &stream, SizeT power_of_ten, bool positive) {
+    static void insertPowerOfTen(Stream_T &stream, SizeT32 power_of_ten, bool positive) {
         stream.Write(DigitUtils::DigitChar::E);
         stream.Write(positive ? DigitUtils::DigitChar::Positive : DigitUtils::DigitChar::Negative);
 
-        if (power_of_ten < SizeT{10}) {
+        if (power_of_ten < SizeT32{10}) {
             // e+01,e+09
             stream.Write(DigitUtils::DigitChar::Zero);
         }
@@ -1347,7 +1379,7 @@ struct Digit {
     }
 
     template <typename Stream_T>
-    static void insertZerosLarge(Stream_T &stream, SizeT32 length) {
+    static void insertZerosLarge(Stream_T &stream, SizeT length) {
         using Char_T           = typename Stream_T::CharType;
         constexpr SizeT32 size = sizeof(Char_T);
         using DigitString      = DigitUtils::DigitString<Char_T, size>;
@@ -1360,55 +1392,35 @@ struct Digit {
         stream.Write(DigitString::Zeros, length);
     }
 
-    template <typename BigInt_T>
-    QENTEM_INLINE static void bigIntDropDigits(BigInt_T &b_int, SizeT32 drop, SizeT32 precision) noexcept {
-        using DigitConst = DigitUtils::DigitConst<BigInt_T::ByteWidth()>;
-
-        if (precision < 8) {
-            while (drop >= DigitConst::MaxPowerOfFive) {
-                // b_int <<= DigitConst::MaxShift;
-                b_int *= DigitConst::PowerOfOneOverFive[DigitConst::MaxPowerOfFive];
-                b_int >>= (DigitConst::PowerOfOneOverFiveShift[DigitConst::MaxPowerOfFive] + BigInt_T::BitWidth());
-                // b_int >>= DigitConst::MaxShift;
-                drop -= DigitConst::MaxPowerOfFive;
-            }
-        }
-
-        while (drop >= DigitConst::MaxPowerOfFive) {
-            b_int /= DigitConst::PowerOfFive[DigitConst::MaxPowerOfFive];
-            drop -= DigitConst::MaxPowerOfFive;
-        }
-
-        if (drop != 0) {
-            b_int /= DigitConst::PowerOfFive[drop];
-        }
-    }
-
     template <typename Stream_T>
     static void formatStringNumberDefault(Stream_T &stream, const SizeT started_at, const SizeT32 precision,
-                                          const SizeT32 calculated_digits, SizeT32 fraction_length,
-                                          const bool is_positive_exp, const bool round_up) {
+                                          SizeT32 fraction_length, SizeT32 dropped, const bool is_positive_exp,
+                                          bool sticky) {
         using Char_T = typename Stream_T::CharType;
 
-        Char_T     *storage         = stream.Storage();
-        const SizeT number_length   = (stream.Length() - started_at);
-        SizeT       index           = started_at;
-        SizeT       power           = 0;
-        bool        power_increased = false;
+        Char_T       *storage         = stream.Storage();
+        const SizeT32 number_length   = static_cast<SizeT32>(stream.Length() - started_at);
+        const SizeT32 digits_count    = ((number_length + dropped) - fraction_length);
+        SizeT         index           = started_at;
+        SizeT32       power           = 0;
+        bool          power_increased = false;
         /////////////////////////////////////////////////////
         if (number_length > precision) {
+            index += (number_length - precision);
             --index;
-            index += SizeT(number_length - precision);
+            SizeT offset = started_at;
 
-            roundStringNumber(stream, index, power_increased, round_up);
+            while (!sticky && (offset < index)) {
+                sticky = (storage[offset] != DigitUtils::DigitChar::Zero);
+                ++offset;
+            }
+
+            roundStringNumber(stream, index, power_increased, sticky);
 
             if (is_positive_exp) {
-                const SizeT diff =
-                    SizeT(((number_length - fraction_length) +
-                           ((calculated_digits <= precision) ? 0 : (calculated_digits - (precision + SizeT{1})))) -
-                          SizeT(!power_increased));
+                const SizeT32 decimal_exponent = ((digits_count - 1U) + power_increased);
 
-                if (diff >= precision) {
+                if (decimal_exponent >= precision) {
                     const Char_T *number = (storage + index);
                     const Char_T *last   = stream.Last();
 
@@ -1417,7 +1429,7 @@ struct Digit {
                         ++index;
                     }
 
-                    power           = diff;
+                    power           = decimal_exponent;
                     fraction_length = 0;
                 }
             }
@@ -1426,7 +1438,7 @@ struct Digit {
         if (fraction_length != 0) {
             const Char_T *number        = (storage + index);
             const Char_T *last          = stream.Last();
-            const SizeT   dot_index     = SizeT(started_at + fraction_length);
+            const SizeT32 dot_index     = static_cast<SizeT32>(started_at + fraction_length);
             const bool    fraction_only = (number_length <= fraction_length);
 
             while ((number < last) && (*number == DigitUtils::DigitChar::Zero)) {
@@ -1435,34 +1447,34 @@ struct Digit {
             }
 
             if (fraction_only) {
-                const SizeT diff = SizeT((fraction_length > number_length) ? (fraction_length - number_length) : 0);
+                const SizeT32 diff = ((fraction_length > number_length) ? (fraction_length - number_length) : 0);
 
                 if (!power_increased) {
-                    if (diff < SizeT{4}) {
-                        InsertZeros(stream, diff);
+                    if (diff < 4U) {
+                        InsertZeros(stream, static_cast<SizeT>(diff));
                         stream.Write(DigitUtils::DigitChar::Dot);
                         stream.Write(DigitUtils::DigitChar::Zero);
                     } else {
                         power = diff;
                         ++power;
                     }
-                } else if ((diff != 0) && (diff < SizeT{5})) {
-                    InsertZeros(stream, (diff - 1U));
+                } else if ((diff != 0) && (diff < 5U)) {
+                    InsertZeros(stream, static_cast<SizeT>(diff - 1U));
                     stream.Write(DigitUtils::DigitChar::Dot);
                     stream.Write(DigitUtils::DigitChar::Zero);
                 } else {
                     power = diff;
                 }
             } else if (index < dot_index) {
-                StringUtils::InsertAt(stream, DigitUtils::DigitChar::Dot, dot_index);
+                StringUtils::InsertAt(stream, DigitUtils::DigitChar::Dot, static_cast<SizeT>(dot_index));
             } else {
-                SizeT zeros = 0;
+                SizeT32 zeros = 0;
 
                 if (power_increased) {
-                    zeros = SizeT(number_length - fraction_length);
+                    zeros = (number_length - fraction_length);
                 } else {
-                    const SizeT rem    = (index - started_at);
-                    const SizeT needed = SizeT(number_length - calculated_digits);
+                    const SizeT32 rem    = static_cast<SizeT32>(index - started_at);
+                    const SizeT32 needed = (number_length - digits_count);
 
                     if (rem > needed) {
                         zeros = (rem - needed);
@@ -1477,14 +1489,14 @@ struct Digit {
             }
         }
 
-        SizeT new_length = (stream.Length() - (index - started_at));
+        SizeT new_length = static_cast<SizeT>(stream.Length() - static_cast<SizeT>(index - started_at));
 
         if ((power != 0) && ((new_length - started_at) > SizeT{1})) {
             StringUtils::InsertAt(stream, DigitUtils::DigitChar::Dot, stream.Length() - SizeT{1});
             ++new_length;
         }
 
-        StringUtils::Reverse(stream.Storage(), started_at, static_cast<SizeT>(stream.Length()),
+        StringUtils::Reverse(stream.Storage(), started_at, stream.Length(),
                              static_cast<SizeT>(new_length - started_at));
 
         stream.SetLength(new_length);
@@ -1496,30 +1508,41 @@ struct Digit {
 
     template <bool Fixed_T, typename Stream_T>
     static void formatStringNumberFixed(Stream_T &stream, const SizeT started_at, const SizeT32 precision,
-                                        const SizeT32 calculated_digits, const SizeT32 fraction_length,
-                                        const bool round_up) {
+                                        const SizeT32 fraction_length, SizeT32 dropped, bool sticky) {
         using Char_T = typename Stream_T::CharType;
 
-        Char_T     *storage       = stream.Storage();
-        const SizeT number_length = (stream.Length() - started_at);
-        SizeT       index         = started_at;
-        const SizeT dot_index     = SizeT(started_at + fraction_length);
-        SizeT32     diff          = ((fraction_length > number_length) ? SizeT32(fraction_length - number_length) : 0);
-        bool        power_increased = false;
-        const bool  fraction_only   = (number_length <= fraction_length);
+        Char_T       *storage       = stream.Storage();
+        SizeT         index         = started_at;
+        const SizeT32 number_length = static_cast<SizeT32>(stream.Length() - started_at);
+        const SizeT32 digits_count  = ((number_length + dropped) - fraction_length);
+        const SizeT   dot_index     = static_cast<SizeT>(started_at + fraction_length);
+        SizeT32 diff = ((fraction_length > number_length) ? static_cast<SizeT32>(fraction_length - number_length) : 0);
+        bool    power_increased  = false;
+        const bool fraction_only = (number_length <= fraction_length);
         /////////////////////////////////////////////////////
         if (fraction_length != 0) {
             if (diff <= precision) {
                 if (fraction_length > precision) {
-                    index += SizeT(fraction_length - (precision + SizeT{1}));
-                    roundStringNumber(stream, index, power_increased, (round_up | (diff != 0)));
+                    index += static_cast<SizeT>(fraction_length - (precision + 1U));
 
-                    const Char_T *number = (storage + index);
-                    const Char_T *last   = stream.Last();
+                    SizeT offset = started_at;
 
-                    while ((number < last) && (*number == DigitUtils::DigitChar::Zero)) {
-                        ++number;
-                        ++index;
+                    while (!sticky && (offset < index)) {
+                        sticky = (storage[offset] != DigitUtils::DigitChar::Zero);
+                        ++offset;
+                    }
+
+                    if (roundStringNumber(stream, index, power_increased, sticky)) {
+                        --index;
+                        storage[index] = DigitUtils::DigitChar::One;
+                    } else {
+                        const Char_T *number = (storage + index);
+                        const Char_T *last   = stream.Last();
+
+                        while ((number < last) && (*number == DigitUtils::DigitChar::Zero)) {
+                            ++number;
+                            ++index;
+                        }
                     }
                 }
 
@@ -1527,12 +1550,12 @@ struct Digit {
                     if ((index < stream.Length()) || power_increased) {
                         if (diff != 0) {
                             if (power_increased) {
-                                index -= SizeT(index == stream.Length());
+                                index -= static_cast<SizeT>(index == stream.Length());
                                 storage[index] = DigitUtils::DigitChar::One;
                             }
 
                             diff -= SizeT32(power_increased);
-                            insertZerosLarge(stream, diff);
+                            insertZerosLarge(stream, static_cast<SizeT>(diff));
                             stream.Write(DigitUtils::DigitChar::Dot);
                             stream.Write(DigitUtils::DigitChar::Zero);
                         } else if (!power_increased) {
@@ -1546,13 +1569,13 @@ struct Digit {
                 } else if (index < dot_index) {
                     StringUtils::InsertAt(stream, DigitUtils::DigitChar::Dot, dot_index);
                 } else {
-                    SizeT zeros = 0;
+                    SizeT32 zeros = 0;
 
                     if (power_increased) {
-                        zeros = SizeT(number_length - fraction_length);
+                        zeros = (number_length - fraction_length);
                     } else {
-                        const SizeT rem    = (index - started_at);
-                        const SizeT needed = SizeT(number_length - calculated_digits);
+                        const SizeT32 rem    = static_cast<SizeT32>(index - started_at);
+                        const SizeT32 needed = (number_length - digits_count);
 
                         if (rem > needed) {
                             zeros = (rem - needed);
@@ -1573,27 +1596,30 @@ struct Digit {
 
         const SizeT new_length = (stream.Length() - (index - started_at));
 
-        StringUtils::Reverse(stream.Storage(), started_at, static_cast<SizeT>(stream.Length()),
+        StringUtils::Reverse(stream.Storage(), started_at, stream.Length(),
                              static_cast<SizeT>(new_length - started_at));
         stream.SetLength(new_length);
 
         if constexpr (Fixed_T) {
-            if ((dot_index == index) || ((stream.Length() - started_at) == SizeT{1}) ||
-                (!fraction_only && power_increased)) {
-                stream.Write(DigitUtils::DigitChar::Dot);
-                insertZerosLarge(stream, precision);
-            } else if (fraction_only) {
-                insertZerosLarge(
-                    stream, SizeT32(precision -
-                                    SizeT32(stream.Length() - (started_at + SizeT{2})))); // 2 is the length of '0.'.
-            } else {
-                insertZerosLarge(stream, SizeT32(precision - (dot_index - index)));
+            if (precision != 0) {
+                if ((dot_index == index) || ((stream.Length() - started_at) == SizeT{1}) ||
+                    (!fraction_only && power_increased)) {
+                    stream.Write(DigitUtils::DigitChar::Dot);
+                    insertZerosLarge(stream, static_cast<SizeT>(precision));
+                } else if (fraction_only) {
+                    insertZerosLarge(stream, static_cast<SizeT>(
+                                                 precision - static_cast<SizeT32>(
+                                                                 stream.Length() -
+                                                                 (started_at + SizeT{2})))); // 2 is the length of '0.'.
+                } else {
+                    insertZerosLarge(stream, static_cast<SizeT>(precision - (dot_index - index)));
+                }
             }
         }
     }
 
     template <typename Stream_T>
-    static void roundStringNumber(Stream_T &stream, SizeT &index, bool &power_increased, bool round_up) noexcept {
+    static bool roundStringNumber(Stream_T &stream, SizeT &index, bool &power_increased, bool sticky) noexcept {
         using Char_T = typename Stream_T::CharType;
 
         const Char_T *last   = stream.Last();
@@ -1601,10 +1627,15 @@ struct Digit {
 
         ++index;
 
+        // The buffer stores digits in reverse order.
+        // If no retained digit exists, its implicit value is zero.
+        const Char_T *retained = (stream.Storage() + index);
+
         const bool round =
-            (((*number > DigitUtils::DigitChar::Five) ||
-              ((*number == DigitUtils::DigitChar::Five) &&
-               (round_up || ((SizeT32(stream.First()[index] - DigitUtils::DigitChar::Zero) & 1U) == 1U)))));
+            ((*number > DigitUtils::DigitChar::Five) ||
+             ((*number == DigitUtils::DigitChar::Five) &&
+              (sticky ||
+               ((retained <= last) && ((static_cast<SizeT32>(*retained - DigitUtils::DigitChar::Zero) & 1U) != 0U)))));
 
         if (round) {
             ++number;
@@ -1614,13 +1645,22 @@ struct Digit {
                 ++number;
             }
 
-            if ((number > last) || (*number == DigitUtils::DigitChar::Nine)) {
+            if (number > last) {
+                // No retained digit exists. The caller must materialize the leading one.
+                power_increased = true;
+                return true;
+            }
+
+            if (*number == DigitUtils::DigitChar::Nine) {
+                // Carry propagated through all retained digits.
                 power_increased = true;
                 *number         = DigitUtils::DigitChar::One;
             } else {
                 ++(*number);
             }
         }
+
+        return false;
     }
 };
 
