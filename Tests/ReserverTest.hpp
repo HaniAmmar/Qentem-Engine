@@ -453,7 +453,7 @@ static void TestReserver3(QTest &test) {
         var2 = r2.Reserve<char>(available_r2 - sizeof(MemoryBlock<16>));
 
         var3 = r2.Reserve<char>(available_r2 / 2);
-        r2.Release(var2, available_r2 / 2);
+        r2.Release(var2, (available_r2 - sizeof(MemoryBlock<16>)));
         r2.Release(var1, available_r2 - sizeof(MemoryBlock<16>));
         r2.Release(var3, available_r2 / 2);
 
