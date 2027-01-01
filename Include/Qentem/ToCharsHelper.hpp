@@ -189,8 +189,8 @@ struct ToCharsHelper {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const short int *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const short int *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
@@ -200,8 +200,8 @@ struct ToCharsHelper {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const unsigned short *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const unsigned short *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
@@ -233,8 +233,8 @@ struct ToCharsHelper {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const long *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const long *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
@@ -244,8 +244,8 @@ struct ToCharsHelper {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const unsigned long *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const unsigned long *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
@@ -255,8 +255,8 @@ struct ToCharsHelper {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const long long *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const long long *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
@@ -266,8 +266,8 @@ struct ToCharsHelper {
             Digit::NumberToString(stream, number);
         }
 
-        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const unsigned long long *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const unsigned long long *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
@@ -277,8 +277,8 @@ struct ToCharsHelper {
             Digit::NumberToString(stream, number, format);
         }
 
-        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const float *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const float *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
@@ -288,8 +288,8 @@ struct ToCharsHelper {
             Digit::NumberToString(stream, number, format);
         }
 
-        static void Write(Stream_T &stream, const Digit::RealFormatInfo &, const double *number) {
-            Writer<Stream_T, void>::Write(stream, number);
+        static void Write(Stream_T &stream, const Digit::RealFormatInfo &format, const double *number) {
+            Writer<Stream_T, void>::Write(stream, format, number);
         }
     };
 
