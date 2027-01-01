@@ -31,9 +31,9 @@ namespace Qentem {
 namespace Test {
 
 static void TestArray1(QTest &test) {
-    const SizeT *storage;
-    Array<SizeT> numbers1;
-    Array<SizeT> numbers2(8);
+    const SizeT32 *storage;
+    Array<SizeT32> numbers1;
+    Array<SizeT32> numbers2(8);
 
     test.IsEqual(numbers1.Size(), 0U, __LINE__);
     test.IsTrue(numbers1.IsEmpty(), __LINE__);
@@ -137,14 +137,14 @@ static void TestArray1(QTest &test) {
     test.IsNull(numbers1.First(), __LINE__);
 
     storage  = numbers1.First();
-    numbers1 = Array<SizeT>(numbers2);
+    numbers1 = Array<SizeT32>(numbers2);
     test.IsEqual(numbers1.Size(), 16U, __LINE__);
     test.IsEqual(numbers1.Capacity(), 16U, __LINE__);
     test.IsNotNull(numbers1.First(), __LINE__);
     test.IsNotEqual(numbers1.First(), storage, __LINE__);
 
     storage  = numbers2.First();
-    numbers1 = Array<SizeT>(QUtility::Move(numbers2));
+    numbers1 = Array<SizeT32>(QUtility::Move(numbers2));
     test.IsEqual(numbers1.Size(), 16U, __LINE__);
     test.IsEqual(numbers1.Capacity(), 16U, __LINE__);
     test.IsNotNull(numbers1.First(), __LINE__);
@@ -197,7 +197,7 @@ static void TestArray1(QTest &test) {
 
     const SizeT tmp_size = numbers2.Size();
     const SizeT tmp_cap  = numbers2.Capacity();
-    SizeT      *tmp      = numbers2.Detach();
+    SizeT32    *tmp      = numbers2.Detach();
     test.IsEqual(numbers2.Size(), 0U, __LINE__);
     test.IsEqual(numbers2.Capacity(), 0U, __LINE__);
     test.IsNull(numbers2.First(), __LINE__);
@@ -206,10 +206,10 @@ static void TestArray1(QTest &test) {
 }
 
 static void TestArray2(QTest &test) {
-    const SizeT *storage;
-    Array<SizeT> numbers1;
-    Array<SizeT> numbers2;
-    Array<SizeT> numbers3;
+    const SizeT32 *storage;
+    Array<SizeT32> numbers1;
+    Array<SizeT32> numbers2;
+    Array<SizeT32> numbers3;
 
     numbers2.Reserve(4);
     numbers1.ResizeWithDefaultInit(4);

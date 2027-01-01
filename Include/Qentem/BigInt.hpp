@@ -2198,17 +2198,17 @@ struct BigInt {
         {
             const Number_T previous = middle;
             middle                  = static_cast<Number_T>(middle + high_b);
-            upper += static_cast<Number_T>(middle < previous);
+            upper                   = static_cast<Number_T>(upper + static_cast<Number_T>(middle < previous));
         }
         {
             const Number_T previous = middle;
             middle                  = static_cast<Number_T>(middle + carry_high);
-            upper += static_cast<Number_T>(middle < previous);
+            upper                   = static_cast<Number_T>(upper + static_cast<Number_T>(middle < previous));
         }
         {
             const Number_T previous = middle;
             middle                  = static_cast<Number_T>(middle + low_carry);
-            upper += static_cast<Number_T>(middle < previous);
+            upper                   = static_cast<Number_T>(upper + static_cast<Number_T>(middle < previous));
         }
 
         return middle;
@@ -4709,7 +4709,7 @@ struct BigInt {
 
             // For each following limb, shift in bits from higher limb
             while (index < index_) {
-                Storage()[index] |= (Storage()[index + 1U] << shift_size);
+                Storage()[index] |= static_cast<Number_T>(Storage()[index + 1U] << shift_size);
                 ++index;
                 Storage()[index] >>= shift;
             }

@@ -1055,7 +1055,7 @@ struct Base64 {
                 --pad;
             }
 
-            stream.Write(reinterpret_cast<const Char_T *>(&(record.Output[0])), record.Index);
+            stream.Write(reinterpret_cast<const Char_T *>(&(record.Output[0])), static_cast<SizeT>(record.Index));
         }
 
         record.Reset();
@@ -1287,7 +1287,8 @@ struct Base64 {
 
                         if (length == 0) {
                             if (pad == 0) {
-                                stream.Write(reinterpret_cast<const Char_T *>(&(record.Output[0])), record.Index);
+                                stream.Write(reinterpret_cast<const Char_T *>(&(record.Output[0])),
+                                             static_cast<SizeT>(record.Index));
                                 record.Reset();
 
                                 return DecodeStatus::Complete;
@@ -1312,7 +1313,8 @@ struct Base64 {
                 ++buffer;
 
                 if (record.Index == 3U) {
-                    stream.Write(reinterpret_cast<const Char_T *>(&(record.Output[0])), record.Index);
+                    stream.Write(reinterpret_cast<const Char_T *>(&(record.Output[0])),
+                                 static_cast<SizeT>(record.Index));
                     record.Index     = 0;
                     record.Output[3] = 0;
 

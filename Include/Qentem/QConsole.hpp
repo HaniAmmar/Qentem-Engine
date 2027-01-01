@@ -82,14 +82,14 @@ struct QConsole {
     }
 
     QENTEM_NOINLINE static void Write(const char *data) noexcept {
-        buffer_.Write(data, StringUtils::Count<char, SizeT32>(data));
+        buffer_.Write(data, StringUtils::Count<char, SizeT>(data));
 
         if (IsOutputEnabled() && (buffer_.Length() >= SizeT{512})) {
             flush();
         }
     }
 
-    QENTEM_NOINLINE static void Write(const char *data, unsigned length) noexcept {
+    QENTEM_NOINLINE static void Write(const char *data, SizeT length) noexcept {
         buffer_.Write(data, length);
 
         if (IsOutputEnabled() && (buffer_.Length() >= SizeT{512})) {

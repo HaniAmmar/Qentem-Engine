@@ -1127,7 +1127,7 @@ static void TestHArraySort(QTest &test) {
 static void TestHArrayNumeric(QTest &test) {
     HArray<unsigned, unsigned> numbers(8);
 
-    unsigned index = 99;
+    SizeT index = 99;
 
     // Test insertions and lookups
     numbers[0U]  = 100U;
